@@ -3,7 +3,9 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
-  <PropertyGroup Condition="'$(TargetFramework)' == 'net10.0'">
+  <!-- Settings to enable `dotnet test` with .NET 11 tfm only -->
+  <!-- When tfm is modified. It need to modify #ifdef of SamplesFactAttribute. -->
+  <PropertyGroup Condition="'$(TargetFramework)' != 'net11.0'">
     <IsTestingPlatformApplication>false</IsTestingPlatformApplication>
     <IsTestProject>false</IsTestProject>
   </PropertyGroup>
