@@ -459,13 +459,20 @@ function renderTabs() {
     const parser = new DOMParser()
     document.querySelectorAll('div.tabGroup').forEach(e => {
       const navigation = e.querySelector('ul')
-      const sections = e.getElementsByTagName('section')
+      const sections = []
+      const children = Array.from(e.children)
+      Array.from(children).forEach(c => {
+        if (c.tagName === 'SECTION') {
+          sections.push(c)
+        }
+      })
       for (let i = 0; i < sections.length; i++) {
         const newNav = e.insertBefore(parser.parseFromString(navigation.outerHTML, 'text/html').body.firstElementChild, sections[i])
-        console.log(newNav)
         newNav.classList.remove('d-print-none')
         newNav.classList.add('d-none', 'd-print-flex')
         for (let j = 0; j < newNav.children.length; j++) {
+          newNav.children[j].classList.remove('active')
+          newNav.children[j].removeAttribute('hidden')
           newNav.children[j].firstElementChild.classList.remove('active')
           if (j === i) {
             newNav.children[j].firstElementChild.classList.add('active')
