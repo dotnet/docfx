@@ -10,6 +10,7 @@ import stemmer from 'lunr-languages/lunr.stemmer.support'
 import multi from 'lunr-languages/lunr.multi'
 import { createIndex, SearchHit } from './search-index'
 import { loadLanguages } from './search-languages'
+import { lunrQuery } from './search-words'
 import { patchLunrLanguage } from '../../lunr-languages.js'
 
 const require = createRequire(import.meta.url)
@@ -161,6 +162,10 @@ test('the index analyzes the words of every loaded language', async() => {
   // Words in a language that is not configured are indexed as they are written
   assert.deepStrictEqual(refs(index, '+شروع'), ['fa.html'])
   assert.deepStrictEqual(refs(index, '+نویسی'), ['fa.html'])
+
+  // The query is split into words and cleaned like the indexed words
+  assert.deepStrictEqual(refs(index, lunrQuery('برنامه‌نویسی')), ['fa.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('«كتاب»')), ['ar.html'])
 })
 
 test('the words of other languages are indexed when one language is configured', async() => {

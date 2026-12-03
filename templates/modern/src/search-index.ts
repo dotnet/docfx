@@ -3,6 +3,7 @@
 
 import lunr from 'lunr'
 import { multiLanguage } from './search-languages'
+import { separator } from './search-words'
 
 export type SearchHit = {
   href: string
@@ -10,12 +11,6 @@ export type SearchHit = {
   summary: string
   keywords: string
 }
-
-/**
- * Words are separated by whitespace and punctuation, and by the zero-width non-joiner
- * that Persian uses to join the parts of a word, e.g. می‌شود.
- */
-export const separator = /[\s\-.()\u200C]+/
 
 /**
  * lunr's trimmer keeps `[A-Za-z0-9_]` only: it trims a token that consists of other
@@ -38,16 +33,29 @@ function useUnicodeTrimmer(pipeline: lunr.Pipeline, replace: lunr.PipelineFuncti
 }
 
 /**
- * The functions that a plugin adds to the pipeline of an index.
+ * Cleans the words of a query like the indexed words. The search pipeline only stems a
+ * word, so a word typed with punctuation around it, such as `«سلام»` or `word,`, was never
+ * found. lunr doesn't run the pipeline on a term with a wildcard.
  */
-function pipelineFunctions(plugin: lunr.Builder.Plugin): lunr.PipelineFunction[] {
-  const functions: lunr.PipelineFunction[] = []
+function trimQueryWords(pipeline: lunr.Pipeline, ...stemmers: lunr.PipelineFunction[]) {
+  pipeline.reset()
+  pipeline.add(trimmer, ...stemmers)
+}
+
+/**
+ * The functions that a plugin adds to the pipelines of an index.
+ */
+function pluginFunctions(plugin: lunr.Builder.Plugin) {
+  const functions = { pipeline: [] as lunr.PipelineFunction[], searchPipeline: [] as lunr.PipelineFunction[] }
   plugin.call({
     pipeline: {
-      reset: () => { functions.length = 0 },
-      add: (...added: lunr.PipelineFunction[]) => { functions.push(...added) }
+      reset: () => { functions.pipeline.length = 0 },
+      add: (...added: lunr.PipelineFunction[]) => { functions.pipeline.push(...added) }
     },
-    searchPipeline: { reset: () => { }, add: () => { } }
+    searchPipeline: {
+      reset: () => { functions.searchPipeline.length = 0 },
+      add: (...added: lunr.PipelineFunction[]) => { functions.searchPipeline.push(...added) }
+    }
   } as unknown as lunr.Builder)
   return functions
 }
@@ -72,12 +80,17 @@ export function createIndex(data: { [key: string]: SearchHit }, languages: strin
       const plugin = multiLanguage(lunr, languages)
       this.use(plugin)
 
+      const functions = pluginFunctions(plugin)
+
       // The multi-language trimmer is the first function of the pipeline. It keeps the
       // characters of the configured languages only.
       this.pipeline.reset()
-      this.pipeline.add(trimmer, ...pipelineFunctions(plugin).slice(1))
+      this.pipeline.add(trimmer, ...functions.pipeline.slice(1))
+
+      trimQueryWords(this.searchPipeline, ...functions.searchPipeline)
     } else {
       useUnicodeTrimmer(this.pipeline, lunr.trimmer, lunr.stopWordFilter)
+      trimQueryWords(this.searchPipeline, lunr.stemmer)
     }
 
     for (const key in data) {

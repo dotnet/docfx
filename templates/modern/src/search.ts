@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 import { loc, meta, options, isRtl } from './helper'
+import { lunrQuery } from './search-words'
 import { html, render, TemplateResult } from 'lit-html'
 import { classMap } from 'lit-html/directives/class-map.js'
 
@@ -59,10 +60,11 @@ export async function enableSearch() {
   function onSearchQueryInput() {
     query = searchQuery.value
 
-    if (query === '') {
+    // Every word of the query must be found, split into words like the indexed text
+    const additiveQuery = lunrQuery(query)
+    if (additiveQuery === '') {
       document.body.removeAttribute('data-search')
     } else {
-      const additiveQuery = query.replace(/\s+/g, ' ').split(' ').map(w => '+' + w).join(' ')
       worker.postMessage({ q: additiveQuery })
     }
   }

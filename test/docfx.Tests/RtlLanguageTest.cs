@@ -355,7 +355,7 @@ public class RtlLanguageTest : TestBase
             - name: ספרים
               href: he.md
             """, directory);
-        CreateFile("fa.md", "---\nuid: fa\n---\n\n# شروع به کار\n\nبرای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی", directory);
+        CreateFile("fa.md", "---\nuid: fa\n---\n\n# شروع به کار\n\nبرای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی، Console.WriteLine", directory);
         CreateFile("ar.md", "---\nuid: ar\n---\n\n# الكتاب\n\nالكتاب المدرسي", directory);
         CreateFile("he.md", "---\nuid: he\n---\n\n# ספרים\n\nהספר והספרים בספרייה", directory);
 
@@ -387,8 +387,12 @@ public class RtlLanguageTest : TestBase
                 // Without lunr languages, lunr's trimmer used to trim Persian words to nothing
                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع"));
                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "نصب"));
-                // The parts of a word that are joined by a zero-width non-joiner are found
+                // The parts of a word that are joined by a zero-width non-joiner are found...
                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "نویسی"));
+                // ...and so is the whole word: the query is split into words like the indexed text
+                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "برنامه‌نویسی"));
+                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "Console.WriteLine"));
+                Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع "));
                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "docfx"));
 
                 // An unsupported language is reported and doesn't disable search

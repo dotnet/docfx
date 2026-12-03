@@ -4,7 +4,8 @@
 import test from 'node:test'
 import assert from 'node:assert'
 import lunr from 'lunr'
-import { createIndex, SearchHit, separator, trimmer } from './search-index'
+import { createIndex, SearchHit, trimmer } from './search-index'
+import { lunrQuery, separator } from './search-words'
 
 const trim = (word: string) => trimmer(new lunr.Token(word, {})).toString()
 
@@ -12,7 +13,7 @@ const hit = (href: string, title: string, summary = ''): SearchHit => ({ href, t
 
 const docs = {
   'fa.html': hit('fa.html', 'شروع به کار', 'برای نصب docfx دستور زیر را اجرا کنید. برنامه‌نویسی'),
-  'en.html': hit('en.html', 'Introduction', 'This process runs the installer'),
+  'en.html': hit('en.html', 'Introduction', 'This process runs the installer, Console.WriteLine(logs)'),
   'ru.html': hit('ru.html', 'Привет', 'Здравствуйте'),
   'ja.html': hit('ja.html', 'はじめてのガイド', 'docfx のインストール'),
 }
@@ -40,6 +41,31 @@ test('words are separated by punctuation and by the zero-width non-joiner', () =
   assert.deepStrictEqual(
     lunr.tokenizer('برنامه‌نویسی می‌شود docfx --version').map(String),
     ['برنامه', 'نویسی', 'می', 'شود', 'docfx', 'version'])
+})
+
+test('a word that the index splits up is found by the query for the whole word', () => {
+  const index = createIndex(docs)
+
+  // The query is built from the words of the index, as the search box builds it
+  assert.deepStrictEqual(refs(index, lunrQuery('برنامه‌نویسی')), ['fa.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('برنامه نویسی')), ['fa.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('نویسی')), ['fa.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('Console.WriteLine')), ['en.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery(' Console.WriteLine ')), ['en.html'])
+
+  // A text without words, such as punctuation only, finds nothing
+  assert.deepStrictEqual(refs(index, lunrQuery('!!!')), [])
+})
+
+test('the words of a query are cleaned like the indexed words', () => {
+  const index = createIndex(docs)
+
+  // The punctuation around a word is removed
+  assert.deepStrictEqual(refs(index, lunrQuery('«نصب»')), ['fa.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('installer,')), ['en.html'])
+
+  // A term with a wildcard is left to lunr: `int*` finds the indexed word `introduction`
+  assert.deepStrictEqual(refs(index, lunrQuery('int*')), ['en.html'])
 })
 
 test('the default pipeline indexes the words of languages without a language pack', () => {
@@ -77,4 +103,8 @@ test('an index can be saved and loaded again', () => {
 
   assert.deepStrictEqual(refs(loaded, '+شروع'), ['fa.html'])
   assert.deepStrictEqual(refs(loaded, '+installers'), ['en.html'])
+
+  // The words of a query are cleaned like the indexed words
+  assert.deepStrictEqual(refs(loaded, lunrQuery('برنامه‌نویسی')), ['fa.html'])
+  assert.deepStrictEqual(refs(loaded, lunrQuery('installer,')), ['en.html'])
 })
