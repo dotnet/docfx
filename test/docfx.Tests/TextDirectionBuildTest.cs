@@ -43,8 +43,8 @@ public class TextDirectionBuildTest : TestBase
             ("dir-rtl", """{ "_dir": "rtl" }""", ModernTemplate, """<html dir="rtl">""", "docfx.rtl.min.css"),
             ("dir-ltr", """{ "_lang": "fa", "_dir": "ltr" }""", ModernTemplate, """<html lang="fa" dir="ltr">""", "docfx.min.css"),
 
-            // The default template writes the direction too
-            ("default-template", """{ "_lang": "fa" }""", """[ "default" ]""", """<html lang="fa" dir="rtl">""", null),
+            // The default template does not lay out right-to-left languages and is not changed
+            ("default-template", """{ "_lang": "fa" }""", """[ "default" ]""", """<html lang="fa">""", null),
         ];
 
         foreach (var testCase in cases)
@@ -52,13 +52,13 @@ public class TextDirectionBuildTest : TestBase
             var site = await BuildAsync(directory, testCase.Name, testCase.GlobalMetadata, testCase.Templates);
             var html = File.ReadAllText(Path.Combine(site, "index.html"));
 
-            Assert.Contains(testCase.HtmlTag, html);
-            if (testCase.Stylesheet is not null)
+            if (testCase.Stylesheet is null)
             {
-                // The page loads the stylesheet of its direction only
-                var stylesheet = Assert.Single(html.Split('\n'), line => line.Contains("stylesheet") && line.Contains("docfx."));
-                Assert.Equal($"""<link rel="stylesheet" href="public/{testCase.Stylesheet}">""", stylesheet.Trim());
-                Assert.True(File.Exists(Path.Combine(site, "public", testCase.Stylesheet)), $"{testCase.Stylesheet} is copied to the site");
+                Assert.Equal(testCase.HtmlTag, Regex.Match(html, @"<html[^>]*>").Value);
+            }
+            else
+            {
+                AssertPage(site, "index.html", testCase.HtmlTag, testCase.Stylesheet);
             }
         }
     }
@@ -129,9 +129,10 @@ public class TextDirectionBuildTest : TestBase
 
         Assert.Equal(htmlTag, Regex.Match(html, @"<html[^>]*>").Value);
 
-        // The page loads the stylesheet of its direction only
+        // The page loads the stylesheet of its direction only, which is copied to the site
         var link = Assert.Single(html.Split('\n'), line => line.Contains("stylesheet") && line.Contains("docfx."));
         Assert.Equal($"""<link rel="stylesheet" href="public/{stylesheet}">""", link.Trim());
+        Assert.True(File.Exists(Path.Combine(site, "public", stylesheet)), $"{stylesheet} is copied to the site");
     }
 
     private static async Task<string> BuildAsync(string directory, string name, string globalMetadata, string templates, string? fileMetadata = null)

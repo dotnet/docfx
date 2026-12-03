@@ -73,7 +73,6 @@ Name         | Type    | Description
 `_disableAffix`         | bool    | Whether to show the right rail.
 `_googleAnalyticsTagId` | string  | Enables Google Analytics web traffic analysis.
 `_lang`                 | string | Primary language of the page. If unset, the `<html>` tag will not have `lang` property.
-`_dir`                  | string | The text direction of the page, `rtl` or `ltr`. Defaults to `rtl` for a right-to-left `_lang` such as Arabic, Hebrew and Persian. See [right-to-left languages](#right-to-left-languages).
 
 ---
 
@@ -94,9 +93,9 @@ Docfx lays pages out in the direction of their language. Set `_lang` to a right-
 }
 ```
 
-Docfx writes `dir="rtl"` to the `<html>` tag, and the modern template mirrors its layout: the navigation and the table of contents are on the right and text is right-aligned, while code and API member names stay left-to-right. Pages in other languages keep the default left-to-right layout.
+The modern template writes `dir="rtl"` to the `<html>` tag and mirrors its layout: the navigation and the table of contents are on the right and text is right-aligned, while code and API member names stay left-to-right. Pages in other languages keep the default left-to-right layout, also in a right-to-left docset: a page is laid out in the direction of its own `_lang`. Only the modern template lays out right-to-left languages, the default template is not changed.
 
-Set `_dir` to choose the direction yourself, e.g. `ltr` for a right-to-left language whose pages should be laid out left-to-right, or `rtl` for a language docfx doesn't know. `_lang` and `_dir` can also be set for individual files with [file metadata](./config.md#metadata), e.g. for pages in more than one language.
+Set `_dir` to choose the direction yourself, e.g. `ltr` for a right-to-left language whose pages should be laid out left-to-right, or `rtl` for a language docfx doesn't know. `_lang` and `_dir` can also be set for individual files with [file metadata](./config.md#metadata) or in the YAML header of a page, e.g. for pages in more than one language. A `_dir` set for the docset applies to all of its pages.
 
 The strings of the template are translated with a `token.json` file in a [custom template](#custom-template):
 
