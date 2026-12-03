@@ -74,16 +74,24 @@ internal static class TextDirection
     };
 
     /// <summary>
-    /// Adds the direction to the global metadata of a docset, so that it is determined once
-    /// for all its pages. Pages can override it with their own <c>_lang</c> or <c>_dir</c>.
+    /// Reports an invalid <c>_dir</c> in the global metadata of a docset once and removes it.
+    /// The direction of the pages is determined from their own metadata by
+    /// <see cref="AppendTo(IDictionary{string, object})"/>.
     /// </summary>
-    public static ImmutableDictionary<string, object> AppendTo(ImmutableDictionary<string, object> metadata)
+    public static ImmutableDictionary<string, object> RemoveInvalidDir(ImmutableDictionary<string, object> metadata)
     {
         ArgumentNullException.ThrowIfNull(metadata);
 
-        var (direction, isRtl) = Resolve(key => metadata.TryGetValue(key, out var value) ? value : null);
-        metadata = direction is null ? metadata.Remove(DirKey) : metadata.SetItem(DirKey, direction);
-        return isRtl ? metadata.SetItem(IsRtlKey, true) : metadata.Remove(IsRtlKey);
+        if (metadata.TryGetValue(DirKey, out var value) && value is string { Length: > 0 } dir && !IsDirection(dir))
+        {
+            Logger.LogWarning(
+                $"Invalid value \"{dir}\" for {DirKey}, expected \"{Rtl}\" or \"{Ltr}\".",
+                code: WarningCodes.Build.InvalidTextDirection);
+
+            return metadata.Remove(DirKey);
+        }
+
+        return metadata;
     }
 
     /// <summary>
@@ -91,11 +99,16 @@ internal static class TextDirection
     /// explicitly, and <c>_isRtl</c> when it is right-to-left. Other pages are not changed:
     /// they keep the browser default and get no <c>dir</c> attribute.
     /// </summary>
+    /// <remarks>
+    /// The direction is determined from the metadata of the page, which has the metadata of
+    /// its file and its YAML header merged into the global metadata. A page that is written
+    /// in another language than the docset is laid out in its own direction.
+    /// </remarks>
     public static void AppendTo(IDictionary<string, object> model)
     {
         ArgumentNullException.ThrowIfNull(model);
 
-        var (direction, isRtl) = Resolve(key => model.TryGetValue(key, out var value) ? value : null);
+        var direction = Resolve(model.TryGetValue(DirKey, out var dir) ? dir as string : null, model.TryGetValue(LangKey, out var lang) ? lang as string : null);
         if (direction is null)
         {
             model.Remove(DirKey);
@@ -104,7 +117,7 @@ internal static class TextDirection
         {
             model[DirKey] = direction;
         }
-        if (isRtl)
+        if (direction == Rtl)
         {
             model[IsRtlKey] = true;
         }
@@ -117,27 +130,29 @@ internal static class TextDirection
     /// <summary>
     /// Returns the direction given by <paramref name="dir"/>, or <c>rtl</c> when <paramref name="lang"/>
     /// is a right-to-left language such as Arabic, Hebrew or Persian. Returns null for other
-    /// languages, so that the pages keep the browser default.
+    /// languages, so that the page keeps the browser default. An invalid <paramref name="dir"/>
+    /// is reported and treated as not set.
     /// </summary>
     public static string Resolve(string dir, string lang)
     {
+        if (IsDirection(dir))
+        {
+            return dir.Equals(Rtl, StringComparison.OrdinalIgnoreCase) ? Rtl : Ltr;
+        }
+
         if (!string.IsNullOrEmpty(dir))
         {
-            if (dir.Equals(Rtl, StringComparison.OrdinalIgnoreCase))
-            {
-                return Rtl;
-            }
-            if (dir.Equals(Ltr, StringComparison.OrdinalIgnoreCase))
-            {
-                return Ltr;
-            }
-
             Logger.LogWarning(
                 $"Invalid value \"{dir}\" for {DirKey}, expected \"{Rtl}\" or \"{Ltr}\".",
                 code: WarningCodes.Build.InvalidTextDirection);
         }
 
         return IsRightToLeft(lang) ? Rtl : null;
+    }
+
+    private static bool IsDirection(string dir)
+    {
+        return dir is not null && (dir.Equals(Rtl, StringComparison.OrdinalIgnoreCase) || dir.Equals(Ltr, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>
@@ -158,11 +173,5 @@ internal static class TextDirection
         return script is null
             ? s_rightToLeftLanguages.Contains(subtags[0])
             : s_rightToLeftScripts.Contains(script);
-    }
-
-    private static (string Direction, bool IsRtl) Resolve(Func<string, object> get)
-    {
-        var direction = Resolve(get(DirKey) as string, get(LangKey) as string);
-        return (direction, direction == Rtl);
     }
 }

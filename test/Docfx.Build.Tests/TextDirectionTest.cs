@@ -134,26 +134,46 @@ public class TextDirectionTest
     }
 
     [Fact]
-    public void AppendTo_ResolvesTheGlobalMetadataOfADocset()
+    public void AppendTo_UsesTheLanguageOfThePage()
     {
-        var metadata = ImmutableDictionary.Create<string, object>().Add("_lang", "ar").Add("_appTitle", "App");
-        var resolved = AppendTo(metadata);
+        // A page of a Persian docset that is written in English is left-to-right
+        var model = new Dictionary<string, object> { ["_lang"] = "en" };
+        AppendTo(model);
+        Assert.False(model.ContainsKey(DirKey));
+        Assert.False(model.ContainsKey(IsRtlKey));
 
-        Assert.Equal("rtl", resolved[DirKey]);
-        Assert.Equal(true, resolved[IsRtlKey]);
-        Assert.Equal("App", resolved["_appTitle"]);
+        // The explicit direction of a docset applies to all of its pages
+        model = new Dictionary<string, object> { ["_lang"] = "en", [DirKey] = "RTL" };
+        AppendTo(model);
+        Assert.Equal("rtl", model[DirKey]);
+        Assert.Equal(true, model[IsRtlKey]);
+    }
 
-        // The given metadata is not changed
-        Assert.False(metadata.ContainsKey(DirKey));
+    [Fact]
+    public void RemoveInvalidDir_ReportsAnInvalidDirectionOnce()
+    {
+        var listener = TestLoggerListener.CreateLoggerListenerWithCodeFilter(WarningCodes.Build.InvalidTextDirection);
+        Logger.RegisterListener(listener);
+        try
+        {
+            // The direction of the pages is determined from their own metadata: the global
+            // metadata is not changed unless its direction is invalid
+            var metadata = ImmutableDictionary.Create<string, object>().Add("_lang", "fa").Add(DirKey, "LTR");
+            Assert.Same(metadata, RemoveInvalidDir(metadata));
 
-        // An invalid direction is dropped from the global metadata, so that it is reported once
-        // and not again for every page
-        resolved = AppendTo(ImmutableDictionary.Create<string, object>().Add(DirKey, "auto").Add("_lang", "fa"));
-        Assert.Equal("rtl", resolved[DirKey]);
+            metadata = ImmutableDictionary.Create<string, object>().Add("_lang", "ar").Add(IsRtlKey, true);
+            Assert.Same(metadata, RemoveInvalidDir(metadata));
 
-        // Left-to-right docsets are not changed
-        resolved = AppendTo(ImmutableDictionary.Create<string, object>().Add("_lang", "en").Add(IsRtlKey, true));
-        Assert.False(resolved.ContainsKey(DirKey));
-        Assert.False(resolved.ContainsKey(IsRtlKey));
+            // An invalid direction is removed, so that it is not reported again by every page
+            var cleaned = RemoveInvalidDir(ImmutableDictionary.Create<string, object>().Add(DirKey, "auto").Add("_lang", "fa"));
+            Assert.Equal(["_lang"], cleaned.Keys);
+        }
+        finally
+        {
+            Logger.UnregisterListener(listener);
+        }
+
+        var warning = Assert.Single(listener.Items);
+        Assert.Equal("""Invalid value "auto" for _dir, expected "rtl" or "ltr".""", warning.Message);
     }
 }

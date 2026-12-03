@@ -3,6 +3,7 @@
 
 #nullable enable
 
+using System.Text.RegularExpressions;
 using Docfx.Common;
 using Docfx.Tests.Common;
 
@@ -63,25 +64,36 @@ public class TextDirectionBuildTest : TestBase
     }
 
     [Fact]
-    public async Task APagesDirectionCanBeSetPerFile()
+    public async Task APagesDirectionIsDeterminedFromItsOwnLanguage()
     {
         var directory = GetRandomFolder();
 
-        // An English docset with an Arabic article
+        // A Persian docset with pages in other languages, and one that is forced left-to-right
+        CreateFile("index.md", "# خانه\n\nمتن.", directory);
+        CreateFile("english.md", "# English\n\nText.", directory);
+        CreateFile("swedish.md", "---\n_lang: sv\n---\n\n# Svenska\n\nText.", directory);
+        CreateFile("forced.md", "# Forced\n\nText.", directory);
+        var site = await BuildAsync(directory, "fa", """{ "_lang": "fa" }""", ModernTemplate,
+            fileMetadata: """{ "_lang": { "english.md": "en" }, "_dir": { "forced.md": "ltr" } }""");
+
+        AssertPage(site, "index.html", """<html lang="fa" dir="rtl">""", "docfx.rtl.min.css");
+
+        // The language of a page wins over the language of the docset, whether it is set by
+        // file metadata or in the YAML header of the page
+        AssertPage(site, "english.html", """<html lang="en">""", "docfx.min.css");
+        AssertPage(site, "swedish.html", """<html lang="sv">""", "docfx.min.css");
+
+        // An explicit direction is kept
+        AssertPage(site, "forced.html", """<html lang="fa" dir="ltr">""", "docfx.min.css");
+
+        // An English docset with an Arabic page
         CreateFile("index.md", "# Home\n\nText.", directory);
         CreateFile("arabic.md", "# مقدمة\n\nنص.", directory);
-        var site = await BuildAsync(directory, "lang", """{ "_lang": "en" }""", ModernTemplate,
+        site = await BuildAsync(directory, "en", """{ "_lang": "en" }""", ModernTemplate,
             fileMetadata: """{ "_lang": { "arabic.md": "ar" } }""");
-        Assert.Contains("""<html lang="en">""", File.ReadAllText(Path.Combine(site, "index.html")));
-        Assert.Contains("""<html lang="ar" dir="rtl">""", File.ReadAllText(Path.Combine(site, "arabic.html")));
 
-        // A Persian docset with a page that is left-to-right
-        CreateFile("index.md", "# Home\n\nText.", directory);
-        CreateFile("ltr.md", "# Left to right\n\nText.", directory);
-        site = await BuildAsync(directory, "dir", """{ "_lang": "fa" }""", ModernTemplate,
-            fileMetadata: """{ "_dir": { "ltr.md": "ltr" } }""");
-        Assert.Contains("""<html lang="fa" dir="rtl">""", File.ReadAllText(Path.Combine(site, "index.html")));
-        Assert.Contains("""<html lang="fa" dir="ltr">""", File.ReadAllText(Path.Combine(site, "ltr.html")));
+        AssertPage(site, "index.html", """<html lang="en">""", "docfx.min.css");
+        AssertPage(site, "arabic.html", """<html lang="ar" dir="rtl">""", "docfx.rtl.min.css");
     }
 
     [Fact]
@@ -109,6 +121,17 @@ public class TextDirectionBuildTest : TestBase
         var warning = Assert.Single(listener.Items);
         Assert.Equal("""Invalid value "auto" for _dir, expected "rtl" or "ltr".""", warning.Message);
         Assert.Contains("""<html lang="fa" dir="rtl">""", html);
+    }
+
+    private static void AssertPage(string site, string page, string htmlTag, string stylesheet)
+    {
+        var html = File.ReadAllText(Path.Combine(site, page));
+
+        Assert.Equal(htmlTag, Regex.Match(html, @"<html[^>]*>").Value);
+
+        // The page loads the stylesheet of its direction only
+        var link = Assert.Single(html.Split('\n'), line => line.Contains("stylesheet") && line.Contains("docfx."));
+        Assert.Equal($"""<link rel="stylesheet" href="public/{stylesheet}">""", link.Trim());
     }
 
     private static async Task<string> BuildAsync(string directory, string name, string globalMetadata, string templates, string? fileMetadata = null)
