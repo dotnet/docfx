@@ -16,6 +16,28 @@ public class ManifestGroupInfo
     [JsonPropertyName("dest")]
     public string Destination { get; set; }
 
+    /// <summary>
+    /// The locale of the group, as a language tag like `en` or `zh-CN`.
+    /// </summary>
+    [JsonProperty("locale")]
+    [JsonPropertyName("locale")]
+    public string Locale { get; set; }
+
+    /// <summary>
+    /// The label of the group, shown for it in the version or locale selector.
+    /// </summary>
+    [JsonProperty("label")]
+    [JsonPropertyName("label")]
+    public string Label { get; set; }
+
+    /// <summary>
+    /// Whether this group is the default group, the one a reader lands on when their
+    /// language doesn't match any locale of the site.
+    /// </summary>
+    [JsonProperty("default")]
+    [JsonPropertyName("default")]
+    public bool? Default { get; set; }
+
     [JsonProperty("xrefmap")]
     [JsonPropertyName("xrefmap")]
     public string XRefmap { get; set; }
@@ -36,6 +58,9 @@ public class ManifestGroupInfo
 
         Name = groupInfo.Name;
         Destination = groupInfo.Destination;
+        Locale = groupInfo.Locale;
+        Label = groupInfo.Label;
+        Default = groupInfo.Default;
         Metadata = groupInfo.Metadata;
     }
 }

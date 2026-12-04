@@ -41,6 +41,8 @@ internal class ManifestProcessor
         // Afterwards, m.Item.Model.Content is always IDictionary
         NormalizeToObject();
 
+        RegisterPageMonikers();
+
         // Run getOptions from Template and feed options back to context
         // Template can feed back xref map, actually, the anchor # location can only be determined in template
         FeedOptions();
@@ -59,6 +61,46 @@ internal class ManifestProcessor
     private void UpdateContext()
     {
         _context.ResolveExternalXRefSpec();
+    }
+
+    /// <summary>
+    /// Registers the monikers each page covers, from the moniker zones of its content, for
+    /// the TOC entries that link to the pages. A page whose zones are all dropped covers no
+    /// moniker: it is registered with an empty list, so that the TOC can tell it from a page
+    /// without zones, which is registered not at all.
+    /// </summary>
+    private void RegisterPageMonikers()
+    {
+        if (_context.MonikerDefinition == null)
+        {
+            return;
+        }
+
+        foreach (var m in _manifestWithContext)
+        {
+            if (m.Item.Content is IDictionary<string, object> model
+                && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content)
+                && content is string html)
+            {
+                var monikers = MonikerZones.GetMonikers(html);
+                if (monikers.Count > 0)
+                {
+                    _context.FileMonikers[m.FileModel.Key] = monikers;
+                }
+                else if (HasZonesInSource(m.FileModel))
+                {
+                    // Every zone of the page is dropped: the page covers no moniker, its
+                    // remaining content is the one outside the zones
+                    _context.FileMonikers[m.FileModel.Key] = [];
+                }
+            }
+        }
+
+        static bool HasZonesInSource(FileModel fileModel)
+        {
+            var path = fileModel.OriginalFileAndType.FullPath;
+            return File.Exists(path) && MonikerZones.HasZones(File.ReadAllText(path));
+        }
     }
 
     private void NormalizeToObject()
