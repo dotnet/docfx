@@ -18,7 +18,6 @@ namespace Docfx.Build.Engine;
 static class PageListGenerator
 {
     private const string PageListFileName = "pages.json";
-    private const string HtmlExtension = ".html";
     private const int MaxPagesInMessage = 5;
 
     /// <summary>
@@ -32,13 +31,13 @@ static class PageListGenerator
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(manifest);
 
-        var destinations = GetGroupDestinations(manifest);
-        var pagesByGroup = GetPagesByGroup(manifest, destinations);
+        var destinations = ManifestPages.GetGroupDestinations(manifest);
+        var pagesByGroup = ManifestPages.GetPagesByGroup(manifest, destinations);
         AddGroupsWithoutPages(parameters, destinations, pagesByGroup);
 
-        // The groups built into each output folder: groups that share an output folder —
-        // e.g. a fallback folder that maps the pages of the default locale — form one
-        // documentation set
+        // The pages of each output folder: the union of the pages of the groups built into
+        // it, and the groups built into each of them
+        var pagesByDestination = ManifestPages.GetPagesByDestination(destinations, pagesByGroup);
         var groupsByDestination = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (group, _) in pagesByGroup)
         {
@@ -50,10 +49,26 @@ static class PageListGenerator
             groups.Add(group);
         }
 
-        var pageLists = CollectPageLists(destinations, pagesByGroup);
-        WritePageLists(destinations, pageLists);
-        SuggestMissingPages(parameters, destinations, pageLists, groupsByDestination);
+        WritePageLists(destinations, CollectPageLists(destinations, pagesByGroup));
+        SuggestMissingPages(parameters, destinations, pagesByDestination, groupsByDestination);
         SuggestUntranslatedPages(GetUntranslatedByDestination(parameters, destinations, manifest), groupsByDestination);
+    }
+
+    /// <summary>
+    /// Adds the groups of the build that generated no page at all, e.g. a locale without any
+    /// translated page, with the output folder of their destination and no page: they take
+    /// part in the report like the other groups, and get a page list.
+    /// </summary>
+    private static void AddGroupsWithoutPages(
+        IList<DocumentBuildParameters> parameters,
+        Dictionary<string, string> destinations,
+        Dictionary<string, HashSet<string>> pagesByGroup)
+    {
+        foreach (var group in parameters.Select(parameter => parameter.GroupInfo).Where(group => !string.IsNullOrEmpty(group?.Name)))
+        {
+            destinations.TryAdd(group.Name, ManifestPages.NormalizePath(group.Destination));
+            pagesByGroup.TryAdd(group.Name, []);
+        }
     }
 
     /// <summary>
@@ -95,7 +110,7 @@ static class PageListGenerator
 
             foreach (var output in file.Output.Values)
             {
-                var page = GetPage(output?.RelativePath, destination);
+                var page = ManifestPages.GetPage(output?.RelativePath, destination);
                 if (page != null)
                 {
                     if (!result.TryGetValue(destination, out var pages))
@@ -129,117 +144,6 @@ static class PageListGenerator
         var separator = Path.DirectorySeparatorChar;
         var comparison = PathUtility.IsPathCaseInsensitive() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return path.StartsWith(folder.TrimEnd(separator, Path.AltDirectorySeparatorChar) + separator, comparison);
-    }
-
-    /// <summary>
-    /// Adds the groups of the build that generated no page at all, e.g. a locale without any
-    /// translated page, with the output folder of their destination and no page: they take
-    /// part in the report like the other groups, and get a page list.
-    /// </summary>
-    private static void AddGroupsWithoutPages(
-        IList<DocumentBuildParameters> parameters,
-        Dictionary<string, string> destinations,
-        Dictionary<string, HashSet<string>> pagesByGroup)
-    {
-        foreach (var group in parameters.Select(parameter => parameter.GroupInfo).Where(group => !string.IsNullOrEmpty(group?.Name)))
-        {
-            destinations.TryAdd(group.Name, NormalizePath(group.Destination));
-            pagesByGroup.TryAdd(group.Name, []);
-        }
-    }
-
-    /// <summary>
-    /// The output folder of every group of the build, relative to the output folder of the
-    /// build, as a normalized path: the groups whose destinations name the same folder,
-    /// e.g. <c>.</c> and an omitted destination, get the same one. The files of the group
-    /// are written below that folder.
-    /// </summary>
-    private static Dictionary<string, string> GetGroupDestinations(Manifest manifest)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            // The files of the build that belong to no group are written to the output root
-            [string.Empty] = string.Empty,
-        };
-
-        foreach (var group in manifest.Groups ?? [])
-        {
-            if (group?.Name != null)
-            {
-                result[group.Name] = NormalizePath(group.Destination);
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// The pages of every group that has any: the <c>.html</c> pages of the group relative
-    /// to its own output folder.
-    /// </summary>
-    private static Dictionary<string, HashSet<string>> GetPagesByGroup(Manifest manifest, IReadOnlyDictionary<string, string> destinations)
-    {
-        var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var file in manifest.Files)
-        {
-            var group = file.Group ?? string.Empty;
-            if (!destinations.TryGetValue(group, out var destination))
-            {
-                continue;
-            }
-
-            foreach (var output in file.Output.Values)
-            {
-                // A page of the group, relative to the group's own output folder
-                var page = GetPage(output?.RelativePath, destination);
-                if (page == null)
-                {
-                    continue;
-                }
-
-                if (!result.TryGetValue(group, out var pages))
-                {
-                    pages = result[group] = [];
-                }
-                pages.Add(page);
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// The page an output file writes into an output folder, relative to that folder, or
-    /// null when the file is not an <c>.html</c> page of the folder. Both paths are
-    /// normalized first: the output files of a group declared with <c>dest: "."</c> are
-    /// written as <c>./index.html</c>, the ones of a group declared with <c>dest: "./fr"</c>
-    /// as <c>./fr/index.html</c>.
-    /// </summary>
-    private static string GetPage(string relativePath, string destination)
-    {
-        relativePath = NormalizePath(relativePath);
-        destination = NormalizePath(destination);
-        if (string.IsNullOrEmpty(relativePath) || !relativePath.EndsWith(HtmlExtension, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        return destination.Length == 0 || (relativePath.Length > destination.Length + 1 && relativePath.StartsWith(destination + "/", StringComparison.OrdinalIgnoreCase))
-            ? relativePath[(destination.Length == 0 ? 0 : destination.Length + 1)..]
-            : null;
-    }
-
-    /// <summary>
-    /// A path the way the build names the same folder one way: <c>.</c>, <c>./</c> and an
-    /// empty path are the output folder of the build, and <c>.\fr</c>, <c>./fr/</c> and
-    /// <c>fr</c> are the same folder below it. A path that is not a relative one is kept as
-    /// it is.
-    /// </summary>
-    private static string NormalizePath(string path)
-    {
-        var normalized = (path ?? string.Empty).Replace('\\', '/').TrimEnd('/');
-        return RelativePath.TryParse(normalized)?.ToString() ?? normalized;
     }
 
     /// <summary>
@@ -417,7 +321,7 @@ static class PageListGenerator
     private static void SuggestMissingPages(
         IList<DocumentBuildParameters> parameters,
         Dictionary<string, string> destinations,
-        IReadOnlyDictionary<string, HashSet<string>> pageLists,
+        Dictionary<string, HashSet<string>> pagesByDestination,
         Dictionary<string, List<string>> groupsByDestination)
     {
         var defaultGroups = parameters
@@ -439,7 +343,7 @@ static class PageListGenerator
 
         var defaultGroup = defaultGroups[0];
         var defaultDestination = destinations[defaultGroup];
-        var defaultPages = pageLists.GetValueOrDefault(defaultDestination) ?? [];
+        var defaultPages = pagesByDestination.GetValueOrDefault(defaultDestination) ?? [];
 
         foreach (var (destination, groups) in groupsByDestination)
         {
@@ -448,8 +352,7 @@ static class PageListGenerator
                 continue;
             }
 
-            // A group that generated no page in the output root gives it no page list
-            var pages = pageLists.GetValueOrDefault(destination) ?? [];
+            var pages = pagesByDestination[destination];
             var missing = defaultPages.Where(page => !pages.Contains(page)).Order(StringComparer.OrdinalIgnoreCase).ToList();
             if (missing.Count == 0)
             {
