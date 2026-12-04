@@ -570,6 +570,77 @@ contains it — and the selection is remembered across pages. When the current v
 [version selector](versioning.md#configure-the-version-selector) declares the monikers it
 covers, those monikers apply by default until the reader picks one.
 
+### Evaluate moniker ranges
+
+By default, the monikers of a range are compared by name only: `v1.1 || v2.0` covers those
+two monikers, and an operator such as `>=` is not evaluated. Declare the monikers your
+documentation covers with the [`monikerDefinition`](../reference/docfx-json-reference.md#monikerdefinition)
+build option — a file or the list inline — to have ranges evaluated at build time:
+
+```json
+{
+  "build": {
+    "monikerDefinition": {
+      "monikers": [
+        { "moniker_name": "net-7.0", "product_name": ".NET", "order": 70 },
+        { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+        { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+      ]
+    }
+  }
+}
+```
+
+Each moniker has a name, and the product it belongs to with its order: monikers are compared
+within their product, in the order of the `order` values (default 0), and monikers of the
+same order keep the order of the list. A range is evaluated to the explicit list of monikers
+it covers, so `>= net-8.0` is rendered as `data-moniker="net-8.0 net-9.0"`:
+
+```markdown
+::: moniker range=">= net-8.0"
+This content applies to net-8.0 and later.
+::: moniker-end
+
+::: moniker range="> net-7.0 < net-9.0"
+This content applies to net-8.0: comparators in a range are combined with and.
+::: moniker-end
+```
+
+- Comparators support `=`, `<`, `<=`, `>` and `>=`, and are combined with `||` (or).
+- A zone that resolves to no moniker is dropped from the rendered page, with the
+  `empty-moniker-zone` warning.
+- A range that refers to a moniker that the definition doesn't contain is reported with the
+  `undefined-moniker` warning, and a range that doesn't parse with `invalid-moniker-range`.
+  Use the [`rules`](../reference/docfx-json-reference.md#rules) option to change their
+  severity.
+
+A link can carry a `view` query string, e.g. `[API](api/index.html?view=net-8.0)`, to tell
+the moniker selection of the page it opens which moniker it applies to. The view is checked
+against the moniker definition while building, wherever the link points: a view that the
+definition doesn't contain is reported with the `UndefinedViewMoniker` warning — the
+moniker selection of the target page would not follow the link. Links without a view, and
+builds without a moniker definition, are not checked.
+
+The monikers a page covers — the ones the [`monikerRange`](../reference/docfx-json-reference.md#monikerrange)
+map assigns its file by its path, unioned with the ones its zones evaluate to, in the order
+they first appear — are recorded with the page: as `monikers` in its model, for the
+templates, and in the `monikers` of its entry in `manifest.json`, for the tooling that
+needs to know which versions a page applies to. A page whose file no pattern of the map
+matches and that has no zones, and a build without a moniker definition, records none.
+
+The [TOC](table-of-contents.md) carries the same information per entry: each entry gets the
+monikers of the page it links to — the topic page of a container entry or the page of a
+leaf entry —, unioned with the monikers of the entries below it, in its `monikers`. The
+model of the TOC and the `toc.json` that the modern template generates carry them. An
+entry that links to no page of the build, whose page covers no moniker, carries none.
+
+A page whose zones are all dropped is reported when a TOC entry links to it: the page
+covers no moniker and shows only its content outside the zones, so the entry leads to a
+page with little or nothing on it for every version. The `BlankTocPage` warning names the
+page and the TOC entry that links to it, and its severity can be changed with the
+[`rules`](../reference/docfx-json-reference.md#rules) option. A page whose file the
+`monikerRange` map covers is not reported, whatever its zones cover.
+
 ## Differences introduced by DFM syntax
 
 > [!Warning]
