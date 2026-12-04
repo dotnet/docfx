@@ -33,7 +33,8 @@ public class DocumentBuildParameters
     /// <summary>
     /// The source folders of the fallback mappings of the group, as full paths: the pages of the
     /// group that are built from them come from the folder of the default locale, next to the
-    /// pages of the group's own folders. Links between the two are resolved.
+    /// pages of the group's own folders. Links between the two are resolved, and the pages
+    /// served untranslated are reported while building.
     /// </summary>
     internal List<string> FallbackSourceFolders { get; set; } = [];
 

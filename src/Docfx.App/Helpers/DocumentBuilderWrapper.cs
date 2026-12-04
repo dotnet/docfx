@@ -233,8 +233,9 @@ internal static class DocumentBuilderWrapper
             p.VersionName = pair.Key;
             p.RootTocPath = pair.Value.RootTocPath;
 
-            // The source folders of the fallback mappings of the group, to resolve the links
-            // between their pages and the pages of the group's own folders
+            // The source folders of the fallback mappings of the group: to resolve the links
+            // between their pages and the pages of the group's own folders, and to report the
+            // pages that are served untranslated from the default locale
             p.FallbackSourceFolders =
             [
                 .. (pair.Value.GetFileMapping(FileMappingType.Content)?.Items ?? [])

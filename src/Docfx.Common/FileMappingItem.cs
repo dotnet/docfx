@@ -59,7 +59,8 @@ public class FileMappingItem
     /// <summary>
     /// Marks the mapping as the fallback of a locale or version: its files provide the pages
     /// of the default locale into the output of the group, next to the group's own files.
-    /// Links between these pages and the pages of the group's own folders are resolved.
+    /// Links between these pages and the pages of the group's own folders are resolved, and
+    /// the pages built from the mapping are reported as served untranslated.
     /// </summary>
     [JsonProperty("fallback")]
     [JsonPropertyName("fallback")]

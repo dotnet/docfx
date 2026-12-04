@@ -616,7 +616,9 @@ metadata of each group is defined in [`groups`](#groups). See
 
 Marks the mapping as the fallback of a version or locale: its files are the pages of another
 folder, mapped into the output of the group next to the group's own files. The build resolves
-the [links between the folders](../docs/links-and-cross-references.md#links-to-mapped-resources).
+[links between the folders](../docs/links-and-cross-references.md#links-to-mapped-resources)
+and reports the pages that are served untranslated with the `UntranslatedPages` code, see
+[locales](../docs/locales.md#report-pages-served-untranslated).
 
 ### `rootTocPath`
 
