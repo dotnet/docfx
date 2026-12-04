@@ -101,6 +101,94 @@ public class DocumentBuilderTest : TestBase
     }
 
     [Fact]
+    public void TestBuildWritesPageListsAndSuggestsPagesMissingFromAGroup()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+            // Build a multi-locale site: one group per locale in its own output folder,
+            // with the English group marked as the default
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                CreateGroupParameters("en", ["index.md", "only-en.md"], settings, @default: true),
+                CreateGroupParameters("ja", ["index.md"], settings),
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The page list of each locale holds its pages relative to the locale folder
+            AssertPageList(Path.Combine(_outputFolder, "en", "pages.json"), ["index.html", "only-en.html"]);
+            AssertPageList(Path.Combine(_outputFolder, "ja", "pages.json"), ["index.html"]);
+
+            // The page missing from the ja locale is suggested against the default group
+            var items = Listener.Items.Where(i => i.Code == SuggestionCodes.Versioning.MissingPages).ToList();
+            var suggestion = Assert.Single(items);
+            Assert.Contains("only-en.html", suggestion.Message);
+            Assert.Contains("group 'ja'", suggestion.Message);
+            Assert.Contains("group 'en'", suggestion.Message);
+        }
+        finally
+        {
+            CleanUp();
+        }
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, bool @default = false)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildWritesPageListOfTheSiteRoot()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [CreateFile("index.md", "# Home", _inputFolder)], _inputFolder, ".");
+
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder),
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+            },
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The page list of the files that belong to no group is written to the output root
+        AssertPageList(Path.Combine(_outputFolder, "pages.json"), ["index.html"]);
+    }
+
+    private static void AssertPageList(string path, string[] expectedPages)
+    {
+        Assert.True(File.Exists(path), $"The page list {path} does not exist.");
+        var pages = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["pages"].Select(t => (string)t);
+        Assert.Equal(expectedPages.OrderBy(p => p), pages.OrderBy(p => p));
+    }
+
+    [Fact]
     public void TestBuild()
     {
         #region Prepare test data

@@ -10,4 +10,12 @@ public static class SuggestionCodes
         public const string EmptyInputFiles = "EmptyInputFiles";
         public const string EmptyInputContents = "EmptyInputContents";
     }
+
+    public static class Versioning
+    {
+        /// <summary>
+        /// Pages of the default group that are missing from another version or locale group.
+        /// </summary>
+        public const string MissingPages = "MissingPages";
+    }
 }

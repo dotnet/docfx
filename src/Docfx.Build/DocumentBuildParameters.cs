@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Immutable;
+using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
 using Markdig;
 
@@ -28,6 +29,13 @@ public class DocumentBuildParameters
     public int MaxParallelism { get; set; }
 
     public MarkdownServiceProperties MarkdownEngineParameters { get; set; } = new();
+
+    /// <summary>
+    /// The definition of the monikers the documentation set covers, used to evaluate
+    /// <c>::: moniker range="..."</c> at build time. Null when no moniker definition is
+    /// configured.
+    /// </summary>
+    public MonikerDefinition MonikerDefinition { get; set; }
 
     public Func<MarkdownPipelineBuilder, MarkdownPipelineBuilder> ConfigureMarkdig { get; set; }
 

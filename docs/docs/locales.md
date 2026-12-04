@@ -7,8 +7,9 @@ a locale selector in the navbar that behaves like the one on
 - Each locale is built into its own folder, e.g. `/repo/en/` and `/repo/ja/`, using
   [content groups](versioning.md#build-each-version-into-its-own-folder).
 - The [locale selector](#configure-the-locale-selector) lets readers switch between locales,
-  landing on the same page when it exists in the selected locale, and on the selected locale's
-  home page otherwise.
+  landing on the same page when it exists in the selected locale, on the same page of the
+  [default locale](#selecting-a-locale) when the translation is missing, and on the nearest
+  page of the selected locale otherwise.
 
 Locales can be combined with [multiple versions](versioning.md#combining-versions-and-locales)
 and [moniker sections](markdown.md#moniker-sections), e.g. `/repo/v2.0/en/` and `/repo/v2.0/ja/`,
@@ -85,23 +86,61 @@ export default {
 /* file: my-template/public/main.js */
 export default {
   locales: [
-    { label: 'English', url: '/repo/en/' },
+    { label: 'English', url: '/repo/en/', default: true },
     { label: '日本語', url: '/repo/ja/' },
   ],
 }
 ```
 
+Mark the fallback locale of the site with `"default": true` on one of its entries, as above
+with English: it is the locale opened when a page has no translation in the selected one.
+
 ### Selecting a locale
 
 - The locale of the current page is detected from the URL: the entry whose `url` is the
   longest prefix of the page URL. The current locale is marked in the selector.
-- Selecting a locale opens the same page under the selected locale's URL when it exists, and
-  the selected locale's home page otherwise — useful when translations are incomplete. The
-  query string and the fragment of the current URL are preserved.
+- Selecting a locale opens the same page under the selected locale's URL when it is
+  translated. When it is not:
+  - with a default locale declared, the same page of the default locale is opened — the
+    reader stays on the untranslated page —, falling back to the nearest page of the
+    selected locale (the index page of the closest ancestor folder) when the page exists in
+    no locale,
+  - without a default locale declared, the nearest page of the selected locale is opened,
+    falling back to its home page.
 
-Keep the file sets of each locale in sync to minimize such fallbacks. The
-[docfx-companion-tools](https://github.com/Ellerbach/docfx-companion-tools) from the community
-include tooling that helps maintain a proper symmetry between locale folders.
+  The query string and the fragment of the current URL are preserved. The selector knows
+  which page is translated from the `pages.json` file each build writes next to the pages
+  of a locale, so no page has to be requested.
+
+Every build writes the page lists of its own groups, so locales built by separate
+`docfx build` runs into the same site combine. Keep the file sets of each locale in sync to
+minimize such fallbacks. The [docfx-companion-tools](https://github.com/Ellerbach/docfx-companion-tools)
+from the community include tooling that helps maintain a proper symmetry between locale
+folders.
+
+### Report missing translations
+
+Mark the default locale's group with `"default": true` to have the build compare the pages
+of the other locale groups against it, and report the pages missing a translation as a
+build suggestion with the code `MissingPages`:
+
+```json
+{
+  "build": {
+    "content": [
+      { "files": [ "**/*.md" ], "src": "en", "dest": ".", "group": "en" },
+      { "files": [ "**/*.md" ], "src": "ja", "dest": ".", "group": "ja" }
+    ],
+    "groups": {
+      "en": { "dest": "en", "default": true },
+      "ja": { "dest": "ja" }
+    }
+  }
+}
+```
+
+The comparison covers the locale groups of one build. Builds that run separately per locale
+combine their page lists, but a build can't report the pages of the locales it doesn't build.
 
 ## Redirect to the default locale
 

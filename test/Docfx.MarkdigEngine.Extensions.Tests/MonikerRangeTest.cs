@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Docfx.MarkdigEngine.Extensions;
 using Xunit;
 
 namespace Docfx.MarkdigEngine.Tests;
@@ -115,5 +116,163 @@ Content applies to moniker 4.0 only.
 </div>
 ";
         TestUtility.VerifyMarkup(source, expected);
+    }
+
+    private static MonikerDefinition MonikerDefinition { get; } = new()
+    {
+        Monikers =
+        [
+            new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+            new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+            new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+            new Moniker { MonikerName = "net-10.0", ProductName = ".NET", Order = 100 },
+        ],
+    };
+
+    [Fact]
+    public void MonikerRangeIsEvaluatedAgainstTheMonikerDefinition()
+    {
+        // arrange
+        var source = @"::: moniker range="">= net-8.0""
+Content for net-8.0 and later.
+::: moniker-end
+
+::: moniker range=""> net-8.0 < net-10.0""
+Content for net-9.0 only.
+::: moniker-end
+
+::: moniker range=""net-7.0 || net-10.0""
+Content for net-7.0 and net-10.0.
+::: moniker-end
+";
+
+        // assert
+        var expected = @"<div class=""monikerRange"" range=""&gt;= net-8.0"" data-moniker=""net-8.0 net-9.0 net-10.0"">
+<p>Content for net-8.0 and later.</p>
+</div>
+<div class=""monikerRange"" range=""&gt; net-8.0 &lt; net-10.0"" data-moniker=""net-9.0"">
+<p>Content for net-9.0 only.</p>
+</div>
+<div class=""monikerRange"" range=""net-7.0 || net-10.0"" data-moniker=""net-7.0 net-10.0"">
+<p>Content for net-7.0 and net-10.0.</p>
+</div>
+";
+        TestUtility.VerifyMarkup(source, expected, monikerDefinition: MonikerDefinition);
+    }
+
+    [Fact]
+    public void MonikerRangeWithoutAMonikerDefinitionKeepsTheRange()
+    {
+        // arrange
+        var source = @"::: moniker range="">= net-8.0""
+Content for net-8.0 and later.
+::: moniker-end
+";
+
+        // assert
+        var expected = @"<div class=""monikerRange"" range=""&gt;= net-8.0"" data-moniker=""&gt;= net-8.0"">
+<p>Content for net-8.0 and later.</p>
+</div>
+";
+        TestUtility.VerifyMarkup(source, expected);
+    }
+
+    [Fact]
+    public void MonikerRangeThatResolvesToNoMonikerIsDropped()
+    {
+        // arrange
+        var source = @"::: moniker range=""< net-7.0""
+Dropped content.
+::: moniker-end
+
+Kept content.
+";
+
+        // assert
+        var expected = @"<p>Kept content.</p>
+";
+        TestUtility.VerifyMarkup(source, expected, ["empty-moniker-zone"], monikerDefinition: MonikerDefinition);
+    }
+
+    [Fact]
+    public void MonikerRangeWithAMonikerThatIsNotDefinedWarns()
+    {
+        // arrange
+        var source = @"::: moniker range=""net-11.0 || net-8.0""
+Content for net-8.0.
+::: moniker-end
+";
+
+        // assert
+        var expected = @"<div class=""monikerRange"" range=""net-11.0 || net-8.0"" data-moniker=""net-8.0"">
+<p>Content for net-8.0.</p>
+</div>
+";
+        TestUtility.VerifyMarkup(source, expected, ["undefined-moniker"], monikerDefinition: MonikerDefinition);
+    }
+
+    [Fact]
+    public void MonikerRangeThatDoesNotParseWarns()
+    {
+        // arrange
+        var source = @"::: moniker range="">= ""
+Content.
+::: moniker-end
+";
+
+        // assert: the zone is dropped, its content with it
+        TestUtility.VerifyMarkup(source, null, ["invalid-moniker-range", "invalid-moniker-range"], monikerDefinition: MonikerDefinition);
+    }
+
+    [Fact]
+    public void MonikerRangeOfAnotherProductIsNotMixedIn()
+    {
+        // arrange
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+                new Moniker { MonikerName = "azure-1.0", ProductName = "Azure", Order = 10 },
+            ],
+        };
+        var source = @"::: moniker range="">= net-8.0""
+Content for .NET 8 and later.
+::: moniker-end
+";
+
+        // assert
+        var expected = @"<div class=""monikerRange"" range=""&gt;= net-8.0"" data-moniker=""net-8.0 net-9.0"">
+<p>Content for .NET 8 and later.</p>
+</div>
+";
+        TestUtility.VerifyMarkup(source, expected, monikerDefinition: definition);
+    }
+
+    [Fact]
+    public void MonikerRangeWithoutOrderComparesInListOrder()
+    {
+        // arrange
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-10.0" },
+                new Moniker { MonikerName = "net-9.0" },
+                new Moniker { MonikerName = "net-8.0" },
+            ],
+        };
+        var source = @"::: moniker range="">= net-9.0""
+Content.
+::: moniker-end
+";
+
+        // assert
+        var expected = @"<div class=""monikerRange"" range=""&gt;= net-9.0"" data-moniker=""net-9.0 net-8.0"">
+<p>Content.</p>
+</div>
+";
+        TestUtility.VerifyMarkup(source, expected, monikerDefinition: definition);
     }
 }
