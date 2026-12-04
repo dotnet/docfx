@@ -23,6 +23,14 @@ public class ManifestGroupInfo
     [JsonPropertyName("locale")]
     public string Locale { get; set; }
 
+    /// <summary>
+    /// Whether this group is the default group, the one a reader lands on when their
+    /// language doesn't match any locale of the site.
+    /// </summary>
+    [JsonProperty("default")]
+    [JsonPropertyName("default")]
+    public bool? Default { get; set; }
+
     [JsonProperty("xrefmap")]
     [JsonPropertyName("xrefmap")]
     public string XRefmap { get; set; }
@@ -44,6 +52,7 @@ public class ManifestGroupInfo
         Name = groupInfo.Name;
         Destination = groupInfo.Destination;
         Locale = groupInfo.Locale;
+        Default = groupInfo.Default;
         Metadata = groupInfo.Metadata;
     }
 }
