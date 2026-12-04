@@ -526,6 +526,264 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildWritesTheLocaleManifestFromTheGroups()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site: the manifest of the locale selector is written from
+        // the groups, the label of the en group and the locale of the ja group
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md"], settings, locale: "en", label: "English", @default: true),
+            CreateGroupParameters("ja", ["index.md"], settings, locale: "ja"),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        var entries = ReadManifestEntries(Path.Combine(_outputFolder, "locales.json"));
+        Assert.Equal(2, entries.Count);
+
+        Assert.Equal("English", (string)entries[0]["label"]);
+        Assert.Equal("./en/", (string)entries[0]["url"]);
+        Assert.Equal(true, (bool?)entries[0]["default"]);
+
+        Assert.Equal("ja", (string)entries[1]["label"]);
+        Assert.Equal("./ja/", (string)entries[1]["url"]);
+        Assert.Null((bool?)entries[1]["default"]);
+
+        // The groups declare locales, so there is no version manifest
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "versions.json")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale = null, string label = null, bool @default = false)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale, Label = label, Default = @default },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildWritesTheVersionManifestFromTheGroups()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-version site: the manifest of the version selector is written from
+        // the groups, the label of the main group and the name of the v1.0 group
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("main", ["index.md"], settings, label: "main (preview)"),
+            CreateGroupParameters("v1.0", ["index.md"], settings),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        var entries = ReadManifestEntries(Path.Combine(_outputFolder, "versions.json"));
+        Assert.Equal(2, entries.Count);
+
+        Assert.Equal("main (preview)", (string)entries[0]["label"]);
+        Assert.Equal("./main/", (string)entries[0]["url"]);
+        Assert.Null((bool?)entries[0]["default"]);
+
+        Assert.Equal("v1.0", (string)entries[1]["label"]);
+        Assert.Equal("./v1.0/", (string)entries[1]["url"]);
+
+        // No group declares a locale, so there is no locale manifest
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "locales.json")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string label = null)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Label = label },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildDoesNotOverwriteAManifestTheSiteProvides()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site next to a hand-written manifest: the build leaves it
+        // alone, so a site with entries it can't derive keeps them
+        var handWritten = """
+            [
+              { "label": "English (stable)", "url": "./en/" },
+              { "label": "日本語", "url": "./ja/" },
+              { "label": "English (preview)", "url": "./preview/en/" }
+            ]
+            """;
+        File.WriteAllText(Path.Combine(_outputFolder, "locales.json"), handWritten);
+
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md"], settings, locale: "en"),
+            CreateGroupParameters("ja", ["index.md"], settings, locale: "ja"),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        Assert.Equal(handWritten, File.ReadAllText(Path.Combine(_outputFolder, "locales.json")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale = null)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildWritesALocaleEntryForEachVersionOfALocale()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a combined version and locale site: every group of a locale gets its own
+        // entry, the labels of one locale are shared, like the manifest the docs describe
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("main-en", ["index.md"], settings, destination: "main/en", locale: "en"),
+            CreateGroupParameters("main-ja", ["index.md"], settings, destination: "main/ja", locale: "ja"),
+            CreateGroupParameters("v2.0-en", ["index.md"], settings, destination: "v2.0/en", locale: "en"),
+            CreateGroupParameters("v2.0-ja", ["index.md"], settings, destination: "v2.0/ja", locale: "ja"),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        var entries = ReadManifestEntries(Path.Combine(_outputFolder, "locales.json"));
+        Assert.Equal(
+            [
+                ("en", "./main/en/"),
+                ("ja", "./main/ja/"),
+                ("en", "./v2.0/en/"),
+                ("ja", "./v2.0/ja/"),
+            ],
+            entries.Select(e => ((string)e["label"], (string)e["url"])));
+
+        // Every group declares a locale, so there is no version manifest: the version
+        // entries of a combined site are written by hand
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "versions.json")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string destination, string locale = null)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = destination,
+                GroupInfo = new GroupInfo { Name = group, Destination = destination, Locale = locale },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildWritesNoManifestOfASingleGroupOrOfASiteRootWithPages()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+
+        // A single group: a build that runs per version or locale must not overwrite the
+        // manifest of the other builds with its own entry
+        var singleLocaleParameters = new List<DocumentBuildParameters> { CreateGroupParameters("en", ["index.md"], settings, locale: "en") };
+        using (var builder = new DocumentBuilder(LoadAssemblies(), []))
+        {
+            builder.Build(singleLocaleParameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+        }
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "locales.json")));
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "versions.json")));
+
+        // The site root serves pages: an entry for them can't be derived from the groups
+        var rootFiles = new FileCollection(Directory.GetCurrentDirectory());
+        rootFiles.Add(DocumentType.Article, [CreateFile("root/index.md", "The home page of the site root", _inputFolder)], Path.Combine(_inputFolder, "root"), ".");
+        var rootedParameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = rootFiles,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = settings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+            },
+            CreateGroupParameters("v1.0", ["index.md"], settings),
+            CreateGroupParameters("v2.0", ["index.md"], settings),
+        };
+        using (var builder = new DocumentBuilder(LoadAssemblies(), []))
+        {
+            builder.Build(rootedParameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+        }
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "locales.json")));
+        Assert.False(File.Exists(Path.Combine(_outputFolder, "versions.json")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale = null)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale },
+            };
+        }
+    }
+
+    private static System.Collections.Generic.List<Newtonsoft.Json.Linq.JObject> ReadManifestEntries(string path)
+    {
+        Assert.True(File.Exists(path), $"The manifest {path} does not exist.");
+        return Newtonsoft.Json.Linq.JArray.Parse(File.ReadAllText(path)).Cast<Newtonsoft.Json.Linq.JObject>().ToList();
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");

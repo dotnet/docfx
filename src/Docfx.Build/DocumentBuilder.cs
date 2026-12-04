@@ -165,6 +165,9 @@ public sealed class DocumentBuilder : IDisposable
         // The root page that redirects the reader to the locale of their browser
         RootRedirectGenerator.Generate(generatedManifest);
 
+        // The manifests of the version and locale selectors, from the groups of the build
+        SelectorManifestGenerator.Generate(generatedManifest);
+
         generatedManifest.Files.Sort((a, b) => (a.SourceRelativePath ?? "").CompareTo(b.SourceRelativePath ?? ""));
         generatedManifest.DocfxVersion = typeof(DocumentBuilder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
         JsonUtility.Serialize("manifest.json", generatedManifest, indented: true);
