@@ -19,9 +19,10 @@ static class PageListGenerator
     private const int MaxPagesInMessage = 5;
 
     /// <summary>
-    /// Writes <c>pages.json</c> next to the pages of every group, and suggests the pages of
-    /// the default group that are missing from the other output folders. The page list of a
-    /// group holds the <c>.html</c> pages of the group relative to its own output folder.
+    /// Writes <c>pages.json</c> next to the pages of every group, suggests the pages of the
+    /// default group that are missing from the other output folders, and suggests the pages
+    /// that are served untranslated from a fallback folder. The page list of a group holds
+    /// the <c>.html</c> pages of the group relative to its own output folder.
     /// </summary>
     public static void Generate(IList<DocumentBuildParameters> parameters, Manifest manifest)
     {
@@ -30,6 +31,16 @@ static class PageListGenerator
 
         var destinations = GetGroupDestinations(manifest);
         var pagesByGroup = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var untranslatedByGroup = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        // The source folders of the fallback mappings of each group: pages built from them
+        // are served untranslated from the default locale
+        var fallbackFoldersByGroup = parameters
+            .Where(p => p.FallbackSourceFolders is { Count: > 0 })
+            .ToDictionary(
+                p => p.GroupInfo?.Name ?? string.Empty,
+                p => p.FallbackSourceFolders.Select(Path.GetFullPath).ToList(),
+                StringComparer.OrdinalIgnoreCase);
 
         foreach (var file in manifest.Files)
         {
@@ -38,6 +49,8 @@ static class PageListGenerator
             {
                 continue;
             }
+
+            var untranslated = fallbackFoldersByGroup.TryGetValue(group, out var fallbackFolders) && IsFromFallbackFolder(file, fallbackFolders, manifest.SourceBasePath);
 
             foreach (var output in file.Output.Values)
             {
@@ -58,6 +71,15 @@ static class PageListGenerator
                         groupPages = pagesByGroup[group] = [];
                     }
                     groupPages.Add(page);
+
+                    if (untranslated)
+                    {
+                        if (!untranslatedByGroup.TryGetValue(group, out var untranslatedPages))
+                        {
+                            untranslatedPages = untranslatedByGroup[group] = [];
+                        }
+                        untranslatedPages.Add(page);
+                    }
                 }
             }
         }
@@ -81,6 +103,40 @@ static class PageListGenerator
 
         WritePageLists(pagesByDestination);
         SuggestMissingPages(parameters, destinations, pagesByDestination, groupsByDestination);
+
+        // The pages served untranslated of each output folder
+        var untranslatedByDestination = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (group, pages) in untranslatedByGroup)
+        {
+            var destination = destinations[group];
+            if (!untranslatedByDestination.TryGetValue(destination, out var destinationPages))
+            {
+                destinationPages = untranslatedByDestination[destination] = new(StringComparer.OrdinalIgnoreCase);
+            }
+            destinationPages.UnionWith(pages);
+        }
+        SuggestUntranslatedPages(untranslatedByDestination, groupsByDestination);
+    }
+
+    /// <summary>
+    /// Whether a file is built from one of the fallback folders of its group.
+    /// </summary>
+    private static bool IsFromFallbackFolder(ManifestItem file, List<string> fallbackFolders, string sourceBasePath)
+    {
+        if (string.IsNullOrEmpty(file.SourceRelativePath) || string.IsNullOrEmpty(sourceBasePath))
+        {
+            return false;
+        }
+
+        var sourcePath = Path.GetFullPath(Path.Combine(sourceBasePath, file.SourceRelativePath));
+        return fallbackFolders.Any(folder => IsUnderFolder(sourcePath, folder));
+    }
+
+    private static bool IsUnderFolder(string path, string folder)
+    {
+        var separator = Path.DirectorySeparatorChar;
+        var comparison = PathUtility.IsPathCaseInsensitive() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return path.StartsWith(folder.TrimEnd(separator, Path.AltDirectorySeparatorChar) + separator, comparison);
     }
 
     /// <summary>
@@ -203,6 +259,24 @@ static class PageListGenerator
             Logger.LogSuggestion(
                 $"{Plural(missing.Count, "page", "pages")} of the default group '{defaultGroup}' {(missing.Count == 1 ? "is" : "are")} missing from {DestinationDescription(destination, groupsByDestination[destination])}: {JoinPages(missing)}.",
                 code: SuggestionCodes.Versioning.MissingPages);
+        }
+    }
+
+    private static void SuggestUntranslatedPages(
+        Dictionary<string, HashSet<string>> untranslatedByDestination,
+        Dictionary<string, List<string>> groupsByDestination)
+    {
+        foreach (var (destination, pages) in untranslatedByDestination)
+        {
+            if (pages.Count == 0 || !groupsByDestination.TryGetValue(destination, out var groups))
+            {
+                continue;
+            }
+
+            var untranslated = pages.Order(StringComparer.OrdinalIgnoreCase).ToList();
+            Logger.LogSuggestion(
+                $"{Plural(untranslated.Count, "page", "pages")} of {DestinationDescription(destination, groups)} {(untranslated.Count == 1 ? "is" : "are")} served untranslated from a fallback folder: {JoinPages(untranslated)}.",
+                code: SuggestionCodes.Versioning.UntranslatedPages);
         }
     }
 

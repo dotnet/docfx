@@ -146,6 +146,35 @@ maps the folder of the default locale, see
 compared as one documentation set. Builds that run separately per locale combine their page
 lists, but a build can't report the pages of the locales it doesn't build.
 
+### Report pages served untranslated
+
+When a locale maps the folder of the default locale into its own output, mark that mapping
+with `"fallback": true`: the build then knows which pages of the site come from the default
+locale's folder, and reports them as served untranslated with the `UntranslatedPages` code:
+
+```json
+{
+  "build": {
+    "content": [
+      { "files": [ "**/*.md" ], "src": "ja", "dest": ".", "group": "ja" },
+      { "files": [ "**/*.md" ], "src": "en", "dest": ".", "exclude": [ "index.md" ], "group": "ja", "fallback": true }
+    ],
+    "groups": {
+      "ja": { "dest": "ja" }
+    }
+  }
+}
+```
+
+Exclude the files that the locale's own folder provides, as above with the home page, so
+each page is built once. The `fallback` mapping makes the report of the untranslated pages
+possible — the pages are part of the group's output either way, and its
+[page list](#selecting-a-locale) covers them, so the locale selector opens them like any
+other page of the locale.
+
+Both reports complement each other: `MissingPages` for the sites that keep one complete
+folder per locale, `UntranslatedPages` for the sites that map the default locale's folder.
+
 ## Redirect to the default locale
 
 Add a root `index.html` that redirects to the default locale:

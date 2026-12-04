@@ -17,5 +17,10 @@ public static class SuggestionCodes
         /// Pages of the default group that are missing from another version or locale group.
         /// </summary>
         public const string MissingPages = "MissingPages";
+
+        /// <summary>
+        /// Pages of a version or locale that are served untranslated from a fallback folder.
+        /// </summary>
+        public const string UntranslatedPages = "UntranslatedPages";
     }
 }
