@@ -48,7 +48,7 @@ public class TemplateModelTransformer
         var model = ConvertObjectToDictionary(item.Content);
         AppendGlobalMetadata(model);
         TextDirection.AppendTo(model);
-        var monikers = AppendMonikers(model);
+        var monikers = AppendMonikers(model, item);
 
         if (_settings.Options.HasFlag(ApplyTemplateOptions.ExportRawModel))
         {
@@ -226,28 +226,24 @@ public class TemplateModelTransformer
     }
 
     /// <summary>
-    /// Adds the <c>monikers</c> of the page to its model and returns them: the union of the
-    /// monikers its zones cover, in the order they first appear. The zones of the content
-    /// carry them in their <c>data-moniker</c> attribute, evaluated against the moniker
-    /// definition. Nothing is added when the model already has monikers, when the page has
-    /// no zone, or when no moniker definition is configured — the zones are not evaluated
-    /// without one.
+    /// Adds the <c>monikers</c> of the page to its model and returns them: the monikers the
+    /// <c>monikerRange</c> map assigns its file by its path, unioned with the ones its zones
+    /// cover, in the order they first appear — as registered on the build context, computed
+    /// once per page before the templates run. Nothing is added when the model already has
+    /// monikers, or when the page covers none — the zones are not evaluated without a
+    /// moniker definition.
     /// </summary>
-    private List<string> AppendMonikers(IDictionary<string, object> model)
+    private List<string> AppendMonikers(IDictionary<string, object> model, InternalManifestItem item)
     {
-        if (_context.MonikerDefinition == null || model.ContainsKey(MonikerZones.MonikersKey))
+        if (model.ContainsKey(MonikerZones.MonikersKey))
         {
             return model.TryGetValue(MonikerZones.MonikersKey, out var existing) && existing is List<string> monikers ? monikers : null;
         }
 
-        if (model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content) && content is string html)
+        if (_context.GetFileMonikers(item.Key)?.ToList() is { Count: > 0 } fileMonikers)
         {
-            var monikers = MonikerZones.GetMonikers(html);
-            if (monikers.Count > 0)
-            {
-                model[MonikerZones.MonikersKey] = monikers;
-                return monikers;
-            }
+            model[MonikerZones.MonikersKey] = fileMonikers;
+            return fileMonikers;
         }
 
         return null;

@@ -320,6 +320,31 @@ Each moniker has a unique `moniker_name`, and the `product_name` it belongs to w
 `order` values (default 0), and monikers of the same order keep the order of the list. A
 definition file holds either the same object or the moniker list directly.
 
+### `monikerRange`
+
+A map of glob patterns to moniker ranges: the monikers a file covers, by its path. Each
+range is evaluated against the [`monikerDefinition`](#monikerdefinition), and a file takes
+the union of the monikers of the patterns that match it:
+
+```json
+{
+  "build": {
+    "monikerDefinition": "monikers.json",
+    "monikerRange": {
+      "docs/net-7.0/**": "net-7.0",
+      "docs/net-8.0/**": ">= net-8.0"
+    }
+  }
+}
+```
+
+The patterns are relative to the docfx.json file, like the ones of the [`files`](#files)
+option. The monikers of a page are recorded with it — in its model, in its
+[manifest.json](../docs/markdown.md#evaluate-moniker-ranges) entry and in the TOC entries
+that link to it — unioned with the ones its
+[`::: moniker range="..."`](../docs/markdown.md#evaluate-moniker-ranges) zones cover. A
+range that doesn't evaluate against the definition is reported while building.
+
 ### `sitemap`
 
 Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file.
