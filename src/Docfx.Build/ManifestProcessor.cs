@@ -64,10 +64,12 @@ internal class ManifestProcessor
     }
 
     /// <summary>
-    /// Registers the monikers each page covers, from the moniker zones of its content, for
-    /// the TOC entries that link to the pages. A page whose zones are all dropped covers no
-    /// moniker: it is registered with an empty list, so that the TOC can tell it from a page
-    /// without zones, which is registered not at all.
+    /// Registers the monikers each page covers, for the TOC entries that link to the pages
+    /// and for the models of the pages: the monikers the <c>monikerRange</c> map assigns its
+    /// file by its path, unioned with the ones its moniker zones evaluate to. A page whose
+    /// zones are all dropped and whose file the map doesn't match covers no moniker: it is
+    /// registered with an empty list, so that the TOC can tell it from a page without zones,
+    /// which is registered not at all.
     /// </summary>
     private void RegisterPageMonikers()
     {
@@ -78,21 +80,40 @@ internal class ManifestProcessor
 
         foreach (var m in _manifestWithContext)
         {
+            List<string> monikers = null;
+
+            // The monikers the monikerRange map assigns the file of the page, by its path
+            if (_context.MonikerRangeMap?.GetMonikers(m.Item.LocalPathFromRoot) is { Count: > 0 } fileMonikers)
+            {
+                monikers = fileMonikers;
+            }
+
             if (m.Item.Content is IDictionary<string, object> model
                 && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content)
                 && content is string html)
             {
-                var monikers = MonikerZones.GetMonikers(html);
-                if (monikers.Count > 0)
+                if (MonikerZones.GetMonikers(html) is { Count: > 0 } zones)
                 {
-                    _context.FileMonikers[m.FileModel.Key] = monikers;
+                    monikers ??= [];
+                    foreach (var name in zones)
+                    {
+                        if (!monikers.Contains(name))
+                        {
+                            monikers.Add(name);
+                        }
+                    }
                 }
-                else if (HasZonesInSource(m.FileModel))
+                else if (monikers == null && HasZonesInSource(m.FileModel))
                 {
                     // Every zone of the page is dropped: the page covers no moniker, its
                     // remaining content is the one outside the zones
-                    _context.FileMonikers[m.FileModel.Key] = [];
+                    monikers = [];
                 }
+            }
+
+            if (monikers != null)
+            {
+                _context.FileMonikers[m.FileModel.Key] = monikers;
             }
         }
 

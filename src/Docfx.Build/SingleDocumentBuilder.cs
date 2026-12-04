@@ -67,6 +67,7 @@ class SingleDocumentBuilder : IDisposable
 
         var context = new DocumentBuildContext(parameters, cancellationToken);
         context.MonikerDefinition = parameters.MonikerDefinition;
+        context.MonikerRangeMap = MonikerRangeMap.Create(parameters.MonikerRange, parameters.MonikerDefinition);
 
         // Start building document...
         var templateProcessor = parameters.TemplateManager?.GetTemplateProcessor(context, parameters.MaxParallelism)

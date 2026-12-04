@@ -134,6 +134,7 @@ internal static class DocumentBuilderWrapper
             Metadata = GetGlobalMetadata(config),
             FileMetadata = GetFileMetadata(baseDirectory, config),
             MonikerDefinition = config.MonikerDefinition?.Load(baseDirectory),
+            MonikerRange = config.MonikerRange?.ToImmutableArray() ?? [],
         };
 
         if (config.PostProcessors != null)
