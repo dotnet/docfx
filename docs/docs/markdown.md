@@ -607,12 +607,20 @@ This content applies to net-8.0: comparators in a range are combined with and.
 ```
 
 - Comparators support `=`, `<`, `<=`, `>` and `>=`, and are combined with `||` (or).
+- Comparators support `=`, `<`, `<=`, `>` and `>=`, and are combined with `||` (or).
 - A zone that resolves to no moniker is dropped from the rendered page, with the
   `empty-moniker-zone` warning.
 - A range that refers to a moniker that the definition doesn't contain is reported with the
   `undefined-moniker` warning, and a range that doesn't parse with `invalid-moniker-range`.
   Use the [`rules`](../reference/docfx-json-reference.md#rules) option to change their
   severity.
+
+A link can carry a `view` query string, e.g. `[API](api/index.html?view=net-8.0)`, to tell
+the moniker selection of the page it opens which moniker it applies to. The view is checked
+against the moniker definition while building, wherever the link points: a view that the
+definition doesn't contain is reported with the `UndefinedViewMoniker` warning — the
+moniker selection of the target page would not follow the link. Links without a view, and
+builds without a moniker definition, are not checked.
 
 ## Differences introduced by DFM syntax
 

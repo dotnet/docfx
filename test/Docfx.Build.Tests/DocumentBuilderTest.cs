@@ -8,6 +8,7 @@ using System.Xml.Linq;
 using Docfx.Build.ManagedReference;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
+using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
 using Docfx.Tests.Common;
 using Newtonsoft.Json.Linq;
@@ -991,6 +992,76 @@ public class DocumentBuilderTest : TestBase
                     GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
                 };
             }
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestBuildWarnsAboutALinkViewThatTheMonikerDefinitionDoesNotContain()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // A page links to itself with views of a moniker definition: net-8.0 is one of
+            // its monikers, net-9.0 is not
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("index.md", """
+                # Link views
+
+                [The current version](index.md?view=net-8.0)
+                [An undefined version](index.md?view=net-9.0)
+                [An undefined version elsewhere](https://example.com/api?view=net-9.0#member)
+                [No view](index.md)
+                """, _inputFolder)], _inputFolder, ".");
+
+            var definition = new MonikerDefinition
+            {
+                Monikers =
+                [
+                    new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                    new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                ],
+            };
+
+            var parameters = new List<DocumentBuildParameters>
+            {
+                new()
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder),
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    MonikerDefinition = definition,
+                },
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The links with the undefined moniker are reported, wherever they point; the
+            // defined one and the links without a view are not
+            var warnings = Listener.Items.Where(i => i.Code == WarningCodes.Build.UndefinedViewMoniker).ToList();
+            Assert.Equal(2, warnings.Count);
+            Assert.All(warnings, warning => Assert.Contains("net-9.0", warning.Message));
+
+            // The query string of the link is kept as written
+            var html = File.ReadAllText(Path.Combine(_outputFolder, "index.html"));
+            Assert.Contains("""href="index.html?view=net-8.0">""", html);
+
+            // Without a moniker definition, the views are not checked
+            Listener.Items.Clear();
+            parameters[0].MonikerDefinition = null;
+            using (var builderWithoutDefinition = new DocumentBuilder(LoadAssemblies(), []))
+            {
+                builderWithoutDefinition.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+            }
+            Assert.DoesNotContain(Listener.Items, i => i.Code == WarningCodes.Build.UndefinedViewMoniker);
         }
         finally
         {

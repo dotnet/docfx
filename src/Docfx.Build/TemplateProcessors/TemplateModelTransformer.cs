@@ -421,6 +421,11 @@ public class TemplateModelTransformer
         var anchorFromNode = link.GetAttributeValue("anchor", null);
         var segments = anchorFromNode ?? UriUtility.GetQueryStringAndFragment(originalHref);
         link.Attributes.Remove("anchor");
+
+        // The view of a link, e.g. `?view=net-8.0`, tells the moniker selection of the
+        // target page which moniker it applies to: check it against the moniker definition
+        ValidateViewMoniker(link, segments, sourceFilePath);
+
         if (RelativePath.TryParse(path) == null)
         {
             if (!string.IsNullOrEmpty(anchorFromNode))
@@ -436,5 +441,63 @@ public class TemplateModelTransformer
         link.SetAttributeValue(
             attribute,
             href == null ? fli.Href + segments : UriUtility.MergeHref(href, segments));
+    }
+
+    /// <summary>
+    /// Reports a `view` query string of a link that the moniker definition doesn't contain,
+    /// e.g. <c>?view=net-9.0</c> for a definition of <c>net-7.0</c> and <c>net-8.0</c>: the
+    /// reader's moniker selection of the target page would not follow the link.
+    /// </summary>
+    private void ValidateViewMoniker(HtmlNode link, string segments, string sourceFilePath)
+    {
+        var definition = _context.MonikerDefinition;
+        if (definition == null || string.IsNullOrEmpty(segments))
+        {
+            return;
+        }
+
+        var view = GetView(segments);
+        if (view == null)
+        {
+            return;
+        }
+
+        if (definition.Monikers.Any(moniker => string.Equals(moniker.MonikerName, view, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        var file = link.GetAttributeValue("sourceFile", null) ?? sourceFilePath;
+        var line = link.GetAttributeValue("sourceStartLineNumber", 0);
+        Logger.LogWarning(
+            $"The view \"{view}\" of the link is not a moniker the moniker definition contains.",
+            null,
+            file,
+            line > 0 ? line.ToString() : null,
+            WarningCodes.Build.UndefinedViewMoniker);
+    }
+
+    /// <summary>
+    /// The value of the `view` parameter of a query string, e.g. `net-8.0` for
+    /// <c>?view=net-8.0</c>. Null when the query string has none.
+    /// </summary>
+    private static string GetView(string segments)
+    {
+        var parameters = HttpUtility.UrlDecode(UriUtility.GetQueryString(segments));
+        if (string.IsNullOrEmpty(parameters))
+        {
+            return null;
+        }
+
+        foreach (var parameter in parameters.TrimStart('?').Split('&'))
+        {
+            var index = parameter.IndexOf('=');
+            if (index > 0 && parameter[..index].Equals("view", StringComparison.OrdinalIgnoreCase))
+            {
+                return parameter[(index + 1)..];
+            }
+        }
+
+        return null;
     }
 }
