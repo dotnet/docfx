@@ -134,6 +134,12 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     public ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; }
 
     /// <summary>
+    /// The monikers the pages of the build cover, by file key: the union of the monikers
+    /// their moniker zones evaluate to.
+    /// </summary>
+    public ConcurrentDictionary<string, List<string>> FileMonikers { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
+
+    /// <summary>
     /// The definition of the monikers the documentation set covers. Null when no moniker
     /// definition is configured.
     /// </summary>
@@ -301,6 +307,15 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     public void SetFilePath(string key, string filePath)
     {
         FileMap[key] = filePath;
+    }
+
+    /// <summary>
+    /// The monikers the page covers, from the moniker zones of its content, evaluated
+    /// against the moniker definition of the build.
+    /// </summary>
+    public IReadOnlyList<string> GetFileMonikers(string key)
+    {
+        return FileMonikers.GetValueOrDefault(key);
     }
 
     public string UpdateHref(string href)
