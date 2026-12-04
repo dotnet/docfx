@@ -48,6 +48,7 @@ public class TemplateModelTransformer
         var model = ConvertObjectToDictionary(item.Content);
         AppendGlobalMetadata(model);
         TextDirection.AppendTo(model);
+        var monikers = AppendMonikers(model);
 
         if (_settings.Options.HasFlag(ApplyTemplateOptions.ExportRawModel))
         {
@@ -61,6 +62,7 @@ public class TemplateModelTransformer
             Metadata = item.Metadata,
             Version = _context.VersionName,
             Group = _context.GroupInfo?.Name,
+            Monikers = monikers,
         };
 
         // 1. process resource
@@ -221,6 +223,34 @@ public class TemplateModelTransformer
         {
             return pp;
         }
+    }
+
+    /// <summary>
+    /// Adds the <c>monikers</c> of the page to its model and returns them: the union of the
+    /// monikers its zones cover, in the order they first appear. The zones of the content
+    /// carry them in their <c>data-moniker</c> attribute, evaluated against the moniker
+    /// definition. Nothing is added when the model already has monikers, when the page has
+    /// no zone, or when no moniker definition is configured — the zones are not evaluated
+    /// without one.
+    /// </summary>
+    private List<string> AppendMonikers(IDictionary<string, object> model)
+    {
+        if (_context.MonikerDefinition == null || model.ContainsKey(MonikerZones.MonikersKey))
+        {
+            return model.TryGetValue(MonikerZones.MonikersKey, out var existing) && existing is List<string> monikers ? monikers : null;
+        }
+
+        if (model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content) && content is string html)
+        {
+            var monikers = MonikerZones.GetMonikers(html);
+            if (monikers.Count > 0)
+            {
+                model[MonikerZones.MonikersKey] = monikers;
+                return monikers;
+            }
+        }
+
+        return null;
     }
 
     private void AppendGlobalMetadata(IDictionary<string, object> model)
