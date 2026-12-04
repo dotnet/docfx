@@ -284,6 +284,46 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildRecordsTheLocaleOfEachGroupInTheManifest()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md"], settings, locale: "en"),
+            CreateGroupParameters("ja", ["index.md"], settings, locale: "ja"),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The locale of each group is recorded in the manifest, for the tooling that needs
+        // the locale of a version or locale site
+        var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+        var groups = manifest.Groups.ToDictionary(g => g.Name, g => g.Locale);
+        Assert.Equal("en", groups["en"]);
+        Assert.Equal("ja", groups["ja"]);
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale = null)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale },
+            };
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
