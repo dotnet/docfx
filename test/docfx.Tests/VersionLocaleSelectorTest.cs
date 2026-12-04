@@ -225,12 +225,13 @@ public class VersionLocaleSelectorTest : TestBase
                 await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "main" }).ClickAsync();
                 await page.WaitForURLAsync("**/site/main/index.html");
 
-                // The page only-main.html does not exist in v1.0, fall back to the home page of v1.0
+                // The page only-main.html does not exist in v1.0, fall back to the nearest
+                // page of v1.0: the index page of the site root folder
                 await page.GotoAsync($"{baseUrl}/site/main/only-main.html");
                 await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
                 await OpenDropdown(page, "tag");
                 await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "v1.0" }).ClickAsync();
-                await page.WaitForURLAsync("**/site/v1.0/");
+                await page.WaitForURLAsync("**/site/v1.0/index.html");
 
                 // The query string and the fragment of the current page are preserved exactly once
                 await page.GotoAsync($"{baseUrl}/site/main/only-main.html?q=1#intro");
@@ -239,7 +240,7 @@ public class VersionLocaleSelectorTest : TestBase
                 await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "v1.0" }).ClickAsync();
                 // Poll the live page URL: independent of navigation events, and asserts
                 // the query string and the fragment appear exactly once
-                await page.WaitForFunctionAsync($"window.location.href === '{baseUrl}/site/v1.0/?q=1#intro'");
+                await page.WaitForFunctionAsync($"window.location.href === '{baseUrl}/site/v1.0/index.html?q=1#intro'");
 
                 // The declared moniker of the version applies even when it covers no moniker
                 // of the page, so sections of other versions stay hidden
@@ -271,15 +272,19 @@ public class VersionLocaleSelectorTest : TestBase
                 await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
                 Assert.Equal(0, await page.Locator("nav.navbar .bi-tag").CountAsync());
                 Assert.DoesNotContain(requestedUrls, url => url.Contains("versions.json"));
+
+                // The page lists the build writes are requested
+                Assert.Contains(requestedUrls, url => url.EndsWith("/v1.0/pages.json"));
             });
     }
 
     [Fact]
-    public async Task LocaleSelectorNavigatesAndFallsBackToHomePage()
+    public async Task LocaleSelectorOpensMissingTranslationsInTheDefaultLocale()
     {
         var directory = GetRandomFolder();
 
-        // Build a multi-locale site: one group per locale in a subfolder
+        // Build a multi-locale site: one group per locale in a subfolder, with the
+        // English group marked as the default
         var configPath = CreateFile("docfx.json", """
             {
               "build": {
@@ -290,7 +295,7 @@ public class VersionLocaleSelectorTest : TestBase
                 "template": [ "default", "modern", "tpl-l" ],
                 "dest": "_site",
                 "groups": {
-                  "en": { "dest": "en" },
+                  "en": { "dest": "en", "default": true },
                   "ja": { "dest": "ja" }
                 }
               }
@@ -306,7 +311,7 @@ public class VersionLocaleSelectorTest : TestBase
         File.WriteAllText(Path.Combine(site, "locales.json"),
             """
             [
-              { "label": "English", "url": "/site-locale/en/" },
+              { "label": "English", "url": "/site-locale/en/", "default": true },
               { "label": "日本語", "url": "/site-locale/ja/" }
             ]
             """);
@@ -333,12 +338,13 @@ public class VersionLocaleSelectorTest : TestBase
                 await OpenDropdown(page, "translate");
                 Assert.Equal("日本語", (await page.Locator(".dropdown-menu.show .dropdown-item.active").First.TextContentAsync()).Trim());
 
-                // The page only-en.html is not translated, fall back to the home page of the locale
+                // The page only-en.html is not translated: the same page of the default
+                // locale is opened instead, the reader stays on the untranslated page
                 await page.GotoAsync($"{baseUrl}/site-locale/en/only-en.html");
                 await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
                 await OpenDropdown(page, "translate");
                 await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "日本語" }).ClickAsync();
-                await page.WaitForURLAsync("**/site-locale/ja/");
+                await page.WaitForFunctionAsync($"window.location.href === '{baseUrl}/site-locale/en/only-en.html'");
             });
     }
 
@@ -392,11 +398,12 @@ public class VersionLocaleSelectorTest : TestBase
             ]
             """);
 
-        // One entry per version and locale combination, with one label per locale
+        // One entry per version and locale combination, with one label per locale. The
+        // English entries are marked as the default locale
         File.WriteAllText(Path.Combine(site, "locales.json"),
             """
             [
-              { "label": "English", "url": "/site/main/en/" },
+              { "label": "English", "url": "/site/main/en/", "default": true },
               { "label": "English", "url": "/site/v2.0/en/" },
               { "label": "日本語", "url": "/site/main/ja/" },
               { "label": "日本語", "url": "/site/v2.0/ja/" }
@@ -445,11 +452,200 @@ public class VersionLocaleSelectorTest : TestBase
                 await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
                 await OpenDropdown(page, "tag");
                 await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "main" }).ClickAsync();
-                await page.WaitForURLAsync("**/site/main/en/");
+                await page.WaitForURLAsync("**/site/main/en/index.html");
                 await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
                 await OpenDropdown(page, "translate");
                 Assert.Equal("English", (await page.Locator(".dropdown-menu.show .dropdown-item.active").First.TextContentAsync()).Trim());
+
+                // The page only-v2.html has no translation in the Japanese locale of v2.0:
+                // the same page of the default locale, English of v2.0, is opened
+                await page.GotoAsync($"{baseUrl}/site/v2.0/en/only-v2.html");
+                await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
+                await OpenDropdown(page, "translate");
+                await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "日本語" }).ClickAsync();
+                await page.WaitForFunctionAsync($"window.location.href === '{baseUrl}/site/v2.0/en/only-v2.html'");
             });
+    }
+
+    [Fact]
+    public async Task LocaleSelectorCombinesLocalesBuiltSeparately()
+    {
+        var directory = GetRandomFolder();
+
+        // Build one docset per locale into the same site folder, like a build
+        // orchestration that builds each locale on its own
+        var enConfigPath = CreateFile("docfx-en.json", """
+            {
+              "build": {
+                "content": [{ "files": [ "**/*.md" ], "src": "en", "dest": ".", "group": "en" }],
+                "template": [ "default", "modern", "tpl-s" ],
+                "dest": "_site",
+                "groups": {
+                  "en": { "dest": "en", "default": true }
+                }
+              }
+            }
+            """, directory);
+        var jaConfigPath = CreateFile("docfx-ja.json", """
+            {
+              "build": {
+                "content": [{ "files": [ "**/*.md" ], "src": "ja", "dest": ".", "group": "ja" }],
+                "template": [ "default", "modern", "tpl-s" ],
+                "dest": "_site",
+                "groups": {
+                  "ja": { "dest": "ja" }
+                }
+              }
+            }
+            """, directory);
+        CreateFile("tpl-s/public/main.js", "export default { locales: '/site-split/locales.json' }", directory);
+        CreateFile("ja/index.md", "# Japanese docs", directory);
+        CreateFile("en/index.md", "# English docs", directory);
+        CreateFile("en/only-en.md", "# Only in English", directory);
+        await Docset.Build(jaConfigPath);
+        await Docset.Build(enConfigPath);
+
+        // Each build writes the page list of its own locale next to its pages
+        var site = Path.Combine(directory, "_site");
+        Assert.True(File.Exists(Path.Combine(site, "en", "pages.json")));
+        Assert.True(File.Exists(Path.Combine(site, "ja", "pages.json")));
+        Assert.Equal(["index.html", "only-en.html"], Newtonsoft.Json.Linq.JArray.Parse(
+            Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(site, "en", "pages.json")))["pages"].ToString()).Select(t => (string)t));
+
+        File.WriteAllText(Path.Combine(site, "locales.json"),
+            """
+            [
+              { "label": "English", "url": "/site-split/en/", "default": true },
+              { "label": "日本語", "url": "/site-split/ja/" }
+            ]
+            """);
+
+        await BrowserTestServer.RunInBrowserAsync(
+            [
+                ("/site-split/", site),
+            ],
+            async (page, baseUrl) =>
+            {
+                // Selecting the locale of the other build opens the same page when it is
+                // translated, and the untranslated page falls back to the default locale
+                await page.GotoAsync($"{baseUrl}/site-split/en/index.html");
+                await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
+                await page.Locator("nav.navbar .bi-translate").WaitForAsync();
+
+                await OpenDropdown(page, "translate");
+                await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "日本語" }).ClickAsync();
+                await page.WaitForURLAsync("**/site-split/ja/index.html");
+
+                await page.GotoAsync($"{baseUrl}/site-split/en/only-en.html");
+                await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
+                await OpenDropdown(page, "translate");
+                await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "日本語" }).ClickAsync();
+                await page.WaitForFunctionAsync($"window.location.href === '{baseUrl}/site-split/en/only-en.html'");
+            });
+    }
+
+    [Fact]
+    public async Task MonikerRangesAreEvaluatedAgainstTheMonikerDefinition()
+    {
+        var directory = GetRandomFolder();
+
+        var configPath = CreateFile("docfx.json", """
+            {
+              "build": {
+                "content": [{ "files": [ "**/*.md" ] }],
+                "template": [ "default", "modern" ],
+                "dest": "_site",
+                "monikerDefinition": {
+                  "monikers": [
+                    { "moniker_name": "net-7.0", "product_name": ".NET", "order": 70 },
+                    { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+                    { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+                  ]
+                }
+              }
+            }
+            """, directory);
+        CreateFile("index.md", """
+            # Features
+
+            ::: moniker range=">= net-8.0"
+            ## Available from net-8.0
+
+            Content for net-8.0 and later.
+            ::: moniker-end
+
+            ::: moniker range="< net-7.0"
+            ## Dropped feature
+
+            Content of a zone that resolves to no moniker.
+            ::: moniker-end
+            """, directory);
+        await Docset.Build(configPath);
+
+        var site = Path.Combine(directory, "_site");
+        var html = File.ReadAllText(Path.Combine(site, "index.html"));
+
+        // The range is evaluated to the monikers it covers, in the order of the definition
+        Assert.Contains("data-moniker=\"net-8.0 net-9.0\"", html);
+
+        // The zone that resolves to no moniker is dropped, its content with it
+        Assert.DoesNotContain("Dropped feature", html);
+
+        await BrowserTestServer.RunInBrowserAsync([("/", site)], async (page, baseUrl) =>
+        {
+            await page.GotoAsync($"{baseUrl}/index.html");
+            await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
+
+            // The moniker selector lists the evaluated monikers of the page
+            await page.Locator("nav.navbar .bi-layers").WaitForAsync();
+            await OpenDropdown(page, "layers");
+            Assert.Equal(2, await page.Locator(".moniker-menu.show .dropdown-item").CountAsync());
+        });
+    }
+
+    [Fact]
+    public async Task MonikerRangesAreEvaluatedAgainstAMonikerDefinitionFile()
+    {
+        var directory = GetRandomFolder();
+
+        var configPath = CreateFile("docfx.json", """
+            {
+              "build": {
+                "content": [{ "files": [ "**/*.md" ] }],
+                "template": [ "default", "modern" ],
+                "dest": "_site",
+                "monikerDefinition": "monikers.json"
+              }
+            }
+            """, directory);
+        CreateFile("monikers.json", """
+            [
+              { "moniker_name": "net-7.0", "product_name": ".NET", "order": 70 },
+              { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 }
+            ]
+            """, directory);
+        CreateFile("index.md", """
+            # Features
+
+            ::: moniker range="net-7.0 || net-8.0"
+            Content for both monikers.
+            ::: moniker-end
+
+            ::: moniker range="net-9.0"
+            Content for an undefined moniker.
+            ::: moniker-end
+            """, directory);
+        await Docset.Build(configPath);
+
+        var site = Path.Combine(directory, "_site");
+        var html = File.ReadAllText(Path.Combine(site, "index.html"));
+
+        // A moniker definition file holds the moniker list directly
+        Assert.Contains("data-moniker=\"net-7.0 net-8.0\"", html);
+
+        // A range that refers to an undefined moniker resolves to no moniker:
+        // the zone is dropped and its content with it
+        Assert.DoesNotContain("Content for an undefined moniker", html);
     }
 
     [Fact]
@@ -589,14 +785,14 @@ public class VersionLocaleSelectorTest : TestBase
         await using var browser = await playwright.Chromium.LaunchAsync();
         var page = await browser.NewPageAsync();
 
-        // The page only-v1.html does not exist in main: the fallback probes and
-        // navigates to the target origin, not to the current origin
+        // The page only-v1.html does not exist in main: the page list of the target
+        // origin resolves the fallback to its index page
         await page.GotoAsync($"{currentUrl}/site/v1.0/only-v1.html");
         await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
         await OpenDropdown(page, "tag");
         await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "main" }).ClickAsync();
         // Poll the live page URL instead of waiting for a navigation event
-        await page.WaitForFunctionAsync($"window.location.href === '{targetUrl}/site/main/'");
+        await page.WaitForFunctionAsync($"window.location.href === '{targetUrl}/site/main/index.html'");
         await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
     }
 
