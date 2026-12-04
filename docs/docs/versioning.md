@@ -56,9 +56,10 @@ A whole folder tree can carry its monikers instead of one zone per page: the
 [`monikerRange`](../reference/docfx-json-reference.md#monikerrange) build option maps glob
 patterns to moniker ranges, and every file under a pattern covers the monikers its range
 evaluates to. With the [`routes`](../reference/docfx-json-reference.md#routes) option mapping
-the same folder to a shared output folder, a page of each version is published at one path,
-and the [`monikers` recorded with the page](markdown.md#evaluate-moniker-ranges) tell the
-selector which version it applies to:
+the same folder to a shared output folder, the pages of the versions of one topic merge
+into one page: the content of each version becomes a moniker zone of the page, which
+covers the union of their monikers, and the [moniker selector](#selecting-a-moniker)
+switches between the versions:
 
 ```json
 {
@@ -76,9 +77,15 @@ selector which version it applies to:
 }
 ```
 
-Pages with the same output path are reported as duplicates, so a pattern like the one
-above fits the pages that apply to a single version each; for a page per version under one
-output path, build each version into its own folder as below.
+The pages merge only when the monikers they cover are exclusive — a page of one version
+applies to no version of another. Pages that share a moniker, or a page that covers no
+moniker at all, are reported as duplicates when routed to one path, as files collected
+into the same `dest` are. Pages that apply to every version, like shared assets, route
+without a `monikerRange` entry.
+
+The merged page carries the title and the metadata of the first of its files in the order
+of the build, and its manifest entry and `xrefmap` references are the ones of that file:
+the links, TOC entries and uids of every merged file resolve to the one page.
 
 ## Build each version into its own folder
 
