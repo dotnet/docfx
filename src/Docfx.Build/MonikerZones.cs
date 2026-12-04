@@ -18,6 +18,19 @@ internal static class MonikerZones
 
     private static readonly Regex s_monikerAttribute = new(@"data-moniker\s*=\s*""([^""]+)""", RegexOptions.Compiled);
 
+    private static readonly Regex s_monikerZone = new(@":::\s*moniker\s+range\s*=", RegexOptions.Compiled);
+
+    /// <summary>
+    /// Whether a markdown source contains moniker zones, dropped or not: the zones that
+    /// survive are the <c>data-moniker</c> attributes of the rendered content, so a page
+    /// whose zones are all dropped is indistinguishable from a page without zones in the
+    /// rendered content alone.
+    /// </summary>
+    public static bool HasZones(string source)
+    {
+        return !string.IsNullOrEmpty(source) && s_monikerZone.IsMatch(source);
+    }
+
     /// <summary>
     /// The monikers the zones of a content cover, or an empty list when it has no evaluated
     /// zones.

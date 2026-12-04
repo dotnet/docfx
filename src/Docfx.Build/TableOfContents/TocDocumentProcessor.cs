@@ -95,6 +95,7 @@ class TocDocumentProcessor : DisposableDocumentProcessor
         // The monikers of the page the entry links to, from its original href: the hrefs
         // are resolved below
         var ownMonikers = GetPageMonikers(toc, context);
+        WarnIfBlankPage(toc, model, context);
 
         toc.Homepage = ResolveHref(toc.Homepage, toc.OriginalHomepage, model, context, nameof(toc.Homepage));
         toc.OriginalHomepage = null;
@@ -145,13 +146,51 @@ class TocDocumentProcessor : DisposableDocumentProcessor
             return toc.Monikers;
         }
 
+        var key = GetPageFileKey(toc);
+        if (key == null)
+        {
+            return null;
+        }
+
+        return context.GetFileMonikers(key)?.ToList();
+    }
+
+    /// <summary>
+    /// Reports an entry that links to a page all of whose moniker zones are dropped: the
+    /// page covers no moniker and shows only its content outside the zones, so the entry
+    /// leads to a page with little or nothing on it for every version. An entry that
+    /// declares its own monikers is not reported.
+    /// </summary>
+    private static void WarnIfBlankPage(TocItemViewModel toc, FileModel model, IDocumentBuildContext context)
+    {
+        if (toc.Monikers is { Count: > 0 })
+        {
+            return;
+        }
+
+        var key = GetPageFileKey(toc);
+        if (key != null && context.GetFileMonikers(key) is { Count: 0 })
+        {
+            Logger.LogWarning(
+                $"The page \"{((RelativePath)key).RemoveWorkingFolder()}\" that the TOC entry links to has no moniker left: every moniker zone of it is dropped, the page shows only its content outside the zones.",
+                file: model.LocalPathFromRoot,
+                code: WarningCodes.Build.BlankTocPage);
+        }
+    }
+
+    /// <summary>
+    /// The file key of the page an entry links to, or null when it links to no page of the
+    /// build.
+    /// </summary>
+    private static string GetPageFileKey(TocItemViewModel toc)
+    {
         var href = toc.TopicHref ?? toc.Href;
         if (string.IsNullOrEmpty(href) || !Utility.IsSupportedRelativeHref(href))
         {
             return null;
         }
 
-        return context.GetFileMonikers(HttpUtility.UrlDecode(UriUtility.GetPath(href)))?.ToList();
+        return HttpUtility.UrlDecode(UriUtility.GetPath(href));
     }
 
     private static void ResolveUid(TocItemViewModel item, FileModel model, IDocumentBuildContext context, string includedFrom)

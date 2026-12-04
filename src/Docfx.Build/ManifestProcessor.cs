@@ -65,7 +65,9 @@ internal class ManifestProcessor
 
     /// <summary>
     /// Registers the monikers each page covers, from the moniker zones of its content, for
-    /// the TOC entries that link to the pages.
+    /// the TOC entries that link to the pages. A page whose zones are all dropped covers no
+    /// moniker: it is registered with an empty list, so that the TOC can tell it from a page
+    /// without zones, which is registered not at all.
     /// </summary>
     private void RegisterPageMonikers()
     {
@@ -85,7 +87,19 @@ internal class ManifestProcessor
                 {
                     _context.FileMonikers[m.FileModel.Key] = monikers;
                 }
+                else if (HasZonesInSource(m.FileModel))
+                {
+                    // Every zone of the page is dropped: the page covers no moniker, its
+                    // remaining content is the one outside the zones
+                    _context.FileMonikers[m.FileModel.Key] = [];
+                }
             }
+        }
+
+        static bool HasZonesInSource(FileModel fileModel)
+        {
+            var path = fileModel.OriginalFileAndType.FullPath;
+            return File.Exists(path) && MonikerZones.HasZones(File.ReadAllText(path));
         }
     }
 

@@ -1222,6 +1222,87 @@ public class DocumentBuilderTest : TestBase
         Assert.Null(tocWithoutDefinition["items"][0]["monikers"]);
     }
 
+    [Fact]
+    public void TestBuildWarnsAboutATocEntryToAPageWhoseZonesAreAllDropped()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // A TOC links a page whose only zone is dropped, a page with a surviving zone,
+            // and a page without any zone: only the first is reported
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("toc.yml", """
+            - href: blank.md
+            - href: zoned.md
+            - href: plain.md
+            """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("blank.md", """
+            # A page whose zones are all dropped
+
+            ::: moniker range="< net-7.0"
+            For nothing: the definition starts at net-7.0.
+            ::: moniker-end
+            """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("zoned.md", """
+            # A page with a surviving zone
+
+            ::: moniker range=">= net-8.0"
+            For net-8.0 and later.
+            ::: moniker-end
+            """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("plain.md", "# A page without moniker zones", _inputFolder)], _inputFolder, ".");
+
+            var definition = new MonikerDefinition
+            {
+                Monikers =
+                [
+                    new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                    new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                    new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+                ],
+            };
+
+            var parameters = new List<DocumentBuildParameters>
+            {
+                new()
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder),
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    MonikerDefinition = definition,
+                },
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The entry to the page whose zones are all dropped is reported; the entries
+            // to a zoned page and to a page without zones are not
+            var warnings = Listener.Items.Where(i => i.Code == WarningCodes.Build.BlankTocPage).ToList();
+            var warning = Assert.Single(warnings);
+            Assert.Contains("blank.md", warning.Message);
+            Assert.EndsWith("toc.yml", warning.File);
+
+            // Without a moniker definition, the zones are not dropped and nothing is
+            // reported
+            Listener.Items.Clear();
+            parameters[0].MonikerDefinition = null;
+            using (var builderWithoutDefinition = new DocumentBuilder(LoadAssemblies(), []))
+            {
+                builderWithoutDefinition.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+            }
+            Assert.DoesNotContain(Listener.Items, i => i.Code == WarningCodes.Build.BlankTocPage);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
