@@ -107,6 +107,14 @@ The strings of the template are translated with a `token.json` file in a [custom
 }
 ```
 
+A `token.json` translates the strings of the whole build. A site with pages in several
+locales translates the strings of each of them instead, with a `token.<locale>.json` next
+to the `token.json`, e.g. a `token.ja.json` for the pages whose `_lang` is `ja`: the
+strings it defines override the ones of the `token.json` for those pages only, and the
+other pages keep the strings of the `token.json`. The file name is also found in lower
+case, for a locale like `zh-CN`. See
+[translate the UI strings](locales.md#translate-the-ui-strings) for a multi-locale setup.
+
 Search finds the words of every language, e.g. `شروع`. For the [stemming and stop words](https://github.com/MihaiValentin/lunr-languages#readme) of a language other than English, add it to `lunrLanguages` in `main.js`:
 
 ```js
