@@ -41,6 +41,23 @@ internal class ManifestProcessor
         // Afterwards, m.Item.Model.Content is always IDictionary
         NormalizeToObject();
 
+        RegisterPageMonikers();
+
+        // The one-shot topic divergence: the files the routes publish at one path with
+        // exclusive monikers merge into one page, before anything resolves through the
+        // file map or transforms the models
+        TopicDivergence.Merge(_manifestWithContext, _context);
+
+        // The monikers of a uid follow its page: a page the routes merge covers the union
+        // of the monikers of the files it merged
+        foreach (var spec in _context.AllXRefSpecs())
+        {
+            if (_context.FileMonikers.TryGetValue(spec.Href, out var monikers) && monikers is { Count: > 0 })
+            {
+                spec.Monikers = monikers;
+            }
+        }
+
         // Run getOptions from Template and feed options back to context
         // Template can feed back xref map, actually, the anchor # location can only be determined in template
         FeedOptions();
@@ -59,6 +76,51 @@ internal class ManifestProcessor
     private void UpdateContext()
     {
         _context.ResolveExternalXRefSpec();
+    }
+
+    /// <summary>
+    /// Registers the monikers each page covers, for the TOC entries that link to the pages
+    /// and for the models of the pages: the monikers the <c>monikerRange</c> map assigns its
+    /// file by its path, unioned with the ones its moniker zones evaluate to. A page whose
+    /// zones are all dropped and whose file the map doesn't match covers no moniker: it is
+    /// registered with an empty list, so that the TOC can tell it from a page without zones,
+    /// which is registered not at all.
+    /// </summary>
+    private void RegisterPageMonikers()
+    {
+        if (_context.MonikerDefinition == null)
+        {
+            return;
+        }
+
+        foreach (var m in _manifestWithContext)
+        {
+            var monikers = _context.ComputeFileMonikers(m.Item.LocalPathFromRoot, m.Item.Content);
+
+            // A page whose zones are all dropped and whose file the map doesn't match
+            // covers no moniker: it is registered with an empty list, so that the TOC can
+            // tell it from a page without zones, which is registered not at all
+            if (monikers == null
+                && m.Item.Content is IDictionary<string, object> model
+                && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content)
+                && content is string html
+                && MonikerZones.GetMonikers(html) is not { Count: > 0 }
+                && HasZonesInSource(m.FileModel))
+            {
+                monikers = [];
+            }
+
+            if (monikers != null)
+            {
+                _context.FileMonikers[m.FileModel.Key] = monikers;
+            }
+        }
+
+        static bool HasZonesInSource(FileModel fileModel)
+        {
+            var path = fileModel.OriginalFileAndType.FullPath;
+            return File.Exists(path) && MonikerZones.HasZones(File.ReadAllText(path));
+        }
     }
 
     private void NormalizeToObject()
@@ -109,7 +171,7 @@ internal class ManifestProcessor
                 {
                     foreach (var pair in m.Options.Bookmarks)
                     {
-                        _context.RegisterInternalXrefSpecBookmark(pair.Key, pair.Value);
+                        _context.RegisterXrefSpecBookmark(pair.Key, pair.Value, _context.GetFileGroup(m.Item.Key)?.Group?.Name);
                     }
                 }
             }

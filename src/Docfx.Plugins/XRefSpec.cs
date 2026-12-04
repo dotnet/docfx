@@ -12,6 +12,7 @@ public sealed class XRefSpec : IDictionary<string, object>
     public const string HrefKey = "href";
     public const string CommentIdKey = "commentId";
     public const string IsSpecKey = "isSpec";
+    public const string MonikersKey = "monikers";
 
     private Dictionary<string, object> _dict;
 
@@ -99,6 +100,30 @@ public sealed class XRefSpec : IDictionary<string, object>
             else
             {
                 _dict.Remove(IsSpecKey);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The monikers the page of the uid covers — the versions the uid applies to, from
+    /// the <c>monikerRange</c> map and the moniker zones of the page. Null when the page
+    /// covers none.
+    /// </summary>
+    public IReadOnlyList<string> Monikers
+    {
+        get
+        {
+            return _dict.TryGetValue(MonikersKey, out var value) && value is IReadOnlyList<string> monikers ? monikers : null;
+        }
+        set
+        {
+            if (value is { Count: > 0 })
+            {
+                _dict[MonikersKey] = value.ToList();
+            }
+            else
+            {
+                _dict.Remove(MonikersKey);
             }
         }
     }

@@ -1,0 +1,13 @@
+{
+  "pages": [
+    "api/MyExample.ExampleClass.-ctor.html",
+    "api/MyExample.ExampleClass.html",
+    "api/MyExample.ExampleClass.MyEvent.html",
+    "api/MyExample.ExampleClass.MyMethod.html",
+    "api/MyExample.ExampleClass.MyProperty.html",
+    "api/MyExample.html",
+    "api/toc.html",
+    "index.html",
+    "toc.html"
+  ]
+}
