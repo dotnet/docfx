@@ -172,7 +172,7 @@ internal class ManifestProcessor
                 {
                     foreach (var pair in m.Options.Bookmarks)
                     {
-                        _context.RegisterInternalXrefSpecBookmark(pair.Key, pair.Value);
+                        _context.RegisterXrefSpecBookmark(pair.Key, pair.Value, _context.GetFileGroup(m.Item.Key)?.Group?.Name);
                     }
                 }
             }
