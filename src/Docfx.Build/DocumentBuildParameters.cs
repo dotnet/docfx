@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
@@ -43,6 +44,14 @@ public class DocumentBuildParameters
     /// configured.
     /// </summary>
     public MonikerDefinition MonikerDefinition { get; set; }
+
+    /// <summary>
+    /// The uids the default group of the build defines, as the fallback of the uids of this
+    /// group: a uid that this group doesn't define resolves to the page of the default
+    /// group, like a page without a translation resolves to the page of the default locale.
+    /// Null for the default group itself and for builds without one.
+    /// </summary>
+    internal ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; set; }
 
     public Func<MarkdownPipelineBuilder, MarkdownPipelineBuilder> ConfigureMarkdig { get; set; }
 
