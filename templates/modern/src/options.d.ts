@@ -75,6 +75,10 @@ export type DocfxOptions = {
    * A list of [lunr languages](https://github.com/MihaiValentin/lunr-languages#readme) such as fr, es for full text search:
    * their words are stemmed and their stop words removed. Include `en` for English.
    * Words in other languages are indexed as they are written.
+   *
+   * Chinese (`zh`) is supported without a lunr language pack: the ideographs of a text are
+   * indexed as overlapping pairs of characters, so that a word written inside a longer
+   * word is found.
    */
   lunrLanguages?: string[],
 

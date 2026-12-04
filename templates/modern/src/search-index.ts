@@ -3,6 +3,7 @@
 
 import lunr from 'lunr'
 import { multiLanguage } from './search-languages'
+import { chineseTokenizer } from './search-zh'
 import { separator } from './search-words'
 
 export type SearchHit = {
@@ -70,6 +71,12 @@ export function createIndex(data: { [key: string]: SearchHit }, languages: strin
     this.field('title', { boost: 50 })
     this.field('keywords', { boost: 40 })
     this.field('summary', { boost: 20 })
+
+    // Chinese writes its words without spaces between them: their ideographs are indexed
+    // as overlapping pairs of characters, so that a word inside a longer word is found
+    if (languages.includes('zh')) {
+      this.tokenizer = chineseTokenizer as typeof lunr.tokenizer
+    }
 
     // English alone is the default pipeline. Its trimmer also keeps the words of
     // languages without a language pack, which the multi-language trimmer doesn't.
