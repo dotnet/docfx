@@ -888,6 +888,107 @@ exports.getOptions = function (){
         Assert.True(File.Exists(conceptualWithFileMappingOutputPath));
     }
 
+    [Fact]
+    public void TestLinkToAFileFromAnotherFolderMappedToTheSameDestination()
+    {
+        // The folder of a locale takes the pages that it doesn't translate from the folder of the default locale
+        var toc = CreateFile("ja/toc.yml",
+        [
+            "- name: Home",
+            "  href: index.md",
+            "- name: Guide",
+            "  href: guide/intro.md",
+        ], _inputFolder);
+        var home = CreateFile("ja/index.md",
+        [
+            "# Home",
+            "",
+            "[Guide](guide/intro.md)",
+            "![logo](images/logo.png)",
+        ], _inputFolder);
+        var guide = CreateFile("en/guide/intro.md",
+        [
+            "# Guide",
+            "",
+            "Not translated. Back to [Home](../index.md).",
+        ], _inputFolder);
+        var image = CreateFile("en/images/logo.png", string.Empty, _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [toc, home], _inputFolder + "/ja", ".");
+        files.Add(DocumentType.Article, [guide], _inputFolder + "/en", ".");
+        files.Add(DocumentType.Resource, [image], _inputFolder + "/en", ".");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            // The links are resolved to the files that the other folder is generated to
+            Assert.DoesNotContain(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink);
+            var homeHtml = File.ReadAllText(Path.Combine(_outputFolder, "index.html"));
+            Assert.Contains("""<a href="guide/intro.html">Guide</a>""", homeHtml);
+            Assert.Contains("""<img src="images/logo.png" alt="logo">""", homeHtml);
+            Assert.True(File.Exists(Path.Combine(_outputFolder, "images/logo.png")));
+
+            // ...and a page of that folder links back to the translated page
+            Assert.Contains("""<a href="../index.html">Home</a>""", File.ReadAllText(Path.Combine(_outputFolder, "guide/intro.html")));
+
+            var model = JsonUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.raw.json"));
+            Assert.Equal("index.html", model.Items[0].Href);
+            Assert.Equal("guide/intro.html", model.Items[1].Href);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestIncludeATocFromAnotherFolderMappedToTheSameDestination()
+    {
+        // A locale includes the tables of contents of the API reference, which it doesn't translate
+        var toc = CreateFile("ja/toc.yml",
+        [
+            "- name: API",
+            "  tocHref: api/toc.yml",
+            "- name: Reference",
+            "  href: reference/",
+            "- name: Articles",
+            "  href: articles/toc.yml",
+        ], _inputFolder);
+        var apiToc = CreateFile("en/api/toc.yml", ["- name: Intro", "  href: intro.md"], _inputFolder);
+        var intro = CreateFile("en/api/intro.md", "# Intro", _inputFolder);
+        var referenceToc = CreateFile("en/reference/toc.yml", ["- name: Index", "  href: index.md"], _inputFolder);
+        var referenceIndex = CreateFile("en/reference/index.md", "# Reference", _inputFolder);
+        var articlesToc = CreateFile("en/articles/toc.yml", ["- name: Article", "  href: article.md"], _inputFolder);
+        var article = CreateFile("en/articles/article.md", "# Article", _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [toc], _inputFolder + "/ja", ".");
+        files.Add(DocumentType.Article, [apiToc, intro, referenceToc, referenceIndex, articlesToc, article], _inputFolder + "/en", ".");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            Assert.DoesNotContain(Listener.Items, item => item.Code is WarningCodes.Build.InvalidFileLink or WarningCodes.Build.InvalidTocInclude);
+            var model = JsonUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.raw.json"));
+
+            // ...by tocHref, by a folder and by a TOC file: the pages of the other folder are linked
+            Assert.Equal("api/intro.html", model.Items[0].TopicHref);
+            Assert.Equal("reference/index.html", model.Items[1].TopicHref);
+            Assert.Equal("articles/article.html", model.Items[2].Items[0].TopicHref);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
     private static void AssertMetadataEqual(object expected, object actual)
     {
         var expectedJObject = JObject.FromObject(expected);
