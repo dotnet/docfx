@@ -39,7 +39,7 @@ async function loadIndex({ lunrLanguages }: { lunrLanguages?: string[] }) {
 
     if (etag) {
       const value = JSON.parse(await get('index', cache) || '{}')
-      if (value && value.etag === etag && value.version === indexVersion) {
+      if (value && value.etag === etag && value.indexVersion === indexVersion) {
         return { index: lunr.Index.load(value), data }
       }
     }
@@ -47,7 +47,7 @@ async function loadIndex({ lunrLanguages }: { lunrLanguages?: string[] }) {
     const index = createIndex(data, lunrLanguages)
 
     if (etag) {
-      await set('index', JSON.stringify(Object.assign(index.toJSON(), { etag, version: indexVersion })), cache)
+      await set('index', JSON.stringify(Object.assign(index.toJSON(), { etag, indexVersion })), cache)
     }
 
     return { index, data }

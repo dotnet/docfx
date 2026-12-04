@@ -384,6 +384,20 @@ public class RtlLanguageTest : TestBase
                 var console = new List<string>();
                 page.Console += (_, message) => console.Add(message.Text);
 
+                // Serve an ETag so repeated navigation exercises the persisted search index.
+                await page.RouteAsync("**/index.json", async route =>
+                {
+                    var response = await route.FetchAsync();
+                    await route.FulfillAsync(new()
+                    {
+                        Response = response,
+                        Headers = new Dictionary<string, string>(response.Headers)
+                        {
+                            ["ETag"] = $"\"{new Uri(route.Request.Url).AbsolutePath}\"",
+                        },
+                    });
+                });
+
                 // Without lunr languages, lunr's trimmer used to trim Persian words to nothing
                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "شروع"));
                 Assert.Equal(new[] { "شروع به کار" }, await SearchAsync(page, baseUrl, "/default/", "نصب"));
