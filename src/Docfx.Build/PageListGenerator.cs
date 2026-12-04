@@ -22,8 +22,8 @@ static class PageListGenerator
 
     /// <summary>
     /// Writes <c>pages.json</c> next to the pages of every group, and suggests the pages of
-    /// the default group that are missing from the other groups. The page list of a group
-    /// holds the <c>.html</c> pages of the group relative to its own output folder.
+    /// the default group that are missing from the other output folders. The page list of a
+    /// group holds the <c>.html</c> pages of the group relative to its own output folder.
     /// </summary>
     public static void Generate(IList<DocumentBuildParameters> parameters, Manifest manifest)
     {
@@ -33,8 +33,23 @@ static class PageListGenerator
         var destinations = GetGroupDestinations(manifest);
         var pagesByGroup = GetPagesByGroup(manifest, destinations);
 
-        WritePageLists(destinations, CollectPageLists(destinations, pagesByGroup));
-        SuggestMissingPages(parameters, pagesByGroup);
+        // The groups built into each output folder: groups that share an output folder —
+        // e.g. a fallback folder that maps the pages of the default locale — form one
+        // documentation set
+        var groupsByDestination = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (group, _) in pagesByGroup)
+        {
+            var destination = destinations[group];
+            if (!groupsByDestination.TryGetValue(destination, out var groups))
+            {
+                groups = groupsByDestination[destination] = [];
+            }
+            groups.Add(group);
+        }
+
+        var pageLists = CollectPageLists(destinations, pagesByGroup);
+        WritePageLists(destinations, pageLists);
+        SuggestMissingPages(parameters, destinations, pageLists, groupsByDestination);
     }
 
     /// <summary>
@@ -261,7 +276,17 @@ static class PageListGenerator
         return folder.Length == 0 ? PageListFileName : $"{folder}/{PageListFileName}";
     }
 
-    private static void SuggestMissingPages(IList<DocumentBuildParameters> parameters, Dictionary<string, HashSet<string>> pagesByGroup)
+    /// <summary>
+    /// Suggests the pages of the default group that are missing from the other output
+    /// folders: the report compares output folders, so groups that share one — e.g. a
+    /// fallback folder that maps the pages of the default locale — are compared as one
+    /// documentation set.
+    /// </summary>
+    private static void SuggestMissingPages(
+        IList<DocumentBuildParameters> parameters,
+        Dictionary<string, string> destinations,
+        IReadOnlyDictionary<string, HashSet<string>> pageLists,
+        Dictionary<string, List<string>> groupsByDestination)
     {
         var defaultGroups = parameters
             .Where(p => p.GroupInfo?.Default == true && !string.IsNullOrEmpty(p.GroupInfo?.Name))
@@ -276,20 +301,22 @@ static class PageListGenerator
         if (defaultGroups.Count > 1)
         {
             Logger.LogWarning(
-                $"More than one group is marked as the default: {string.Join(", ", defaultGroups)}. Comparing the pages of the other groups with the first one: {defaultGroups[0]}.",
+                $"More than one group is marked as the default: {string.Join(", ", defaultGroups)}. Comparing the pages of the other output folders with the first one: {defaultGroups[0]}.",
                 code: WarningCodes.Build.DuplicateDefaultGroups);
         }
 
         var defaultGroup = defaultGroups[0];
-        var defaultPages = pagesByGroup.GetValueOrDefault(defaultGroup) ?? [];
+        var defaultDestination = destinations[defaultGroup];
+        var defaultPages = pageLists.GetValueOrDefault(defaultDestination) ?? [];
 
-        foreach (var (group, pages) in pagesByGroup)
+        foreach (var (destination, groups) in groupsByDestination)
         {
-            if (string.Equals(group, defaultGroup, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(destination, defaultDestination, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
             }
 
+            var pages = pageLists[destination];
             var missing = defaultPages.Where(page => !pages.Contains(page)).Order(StringComparer.OrdinalIgnoreCase).ToList();
             if (missing.Count == 0)
             {
@@ -297,9 +324,19 @@ static class PageListGenerator
             }
 
             Logger.LogSuggestion(
-                $"{Plural(missing.Count, "page", "pages")} of the default group '{defaultGroup}' {(missing.Count == 1 ? "is" : "are")} missing from {GroupDescription(group)}: {JoinPages(missing)}.",
+                $"{Plural(missing.Count, "page", "pages")} of the default group '{defaultGroup}' {(missing.Count == 1 ? "is" : "are")} missing from {DestinationDescription(destination, groups)}: {JoinPages(missing)}.",
                 code: SuggestionCodes.Versioning.MissingPages);
         }
+    }
+
+    /// <summary>
+    /// Describes an output folder for the report: by the group that is built into it, or by
+    /// the folder itself when several groups share it.
+    /// </summary>
+    private static string DestinationDescription(string destination, List<string> groups)
+    {
+        return groups.Count == 1 ? GroupDescription(groups[0]) :
+            destination.Length == 0 ? "the site root" : $"the pages written to '{destination}'";
     }
 
     private static string GroupDescription(string group)

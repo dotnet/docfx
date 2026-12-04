@@ -118,9 +118,11 @@ code `MissingPages`:
 }
 ```
 
-The comparison covers the groups of one build. Builds that run separately per version each
-write the page lists of their own groups, so the lists of all builds combine, but a build
-can't report the pages of the versions it doesn't build.
+The comparison covers the groups of one build. It uses the pages written to each output
+folder, so groups that share an output folder are compared as one documentation set.
+Builds that run separately per version each write the page lists of their own groups, so
+the lists of all builds combine, but a build can't report the pages of the versions it
+doesn't build.
 
 > [!NOTE]
 > Cross references do not resolve across groups. To resolve xrefs between versions, use
