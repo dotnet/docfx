@@ -192,7 +192,8 @@ relative to the manifest.
 Sites can also host one documentation set per locale — a translated language of the docs — with
 a locale selector that works the same way. Build each locale into its own folder with a content
 group and publish a `locales.json` manifest at the site root, see
-[locales](locales.md).
+[locales](locales.md). Versions with incomplete coverage can map the folder of another version
+the same way locales do — see [incomplete translations](locales.md#incomplete-translations).
 
 ## Selecting a moniker
 

@@ -10,6 +10,9 @@ a locale selector in the navbar that behaves like the one on
   landing on the same page when it exists in the selected locale, on the same page of the
   [default locale](#selecting-a-locale) when the translation is missing, and on the nearest
   page of the selected locale otherwise.
+- Incomplete translations are covered by [two models](#incomplete-translations): the folder
+  of the default locale mapped into each locale, or complete folders with the selector
+  falling back to the default locale.
 
 Locales can be combined with [multiple versions](versioning.md#combining-versions-and-locales)
 and [moniker sections](markdown.md#moniker-sections), e.g. `/repo/v2.0/en/` and `/repo/v2.0/ja/`,
@@ -117,6 +120,48 @@ Every build writes the page lists of its own groups, so locales built by separat
 minimize such fallbacks. The [docfx-companion-tools](https://github.com/Ellerbach/docfx-companion-tools)
 from the community include tooling that helps maintain a proper symmetry between locale
 folders.
+
+## Incomplete translations
+
+Two models cover a site whose translations are incomplete, and each locale picks the one
+that fits it:
+
+| | Map the default locale's folder | Complete folder per locale |
+|---|---|---|
+| Layout | one group per locale, with the default locale's folder mapped into it | one group per locale, each folder a full copy of the site |
+| The untranslated page | is served under the locale's own URL | doesn't exist; the selector opens the same page of the default locale, then the nearest page of the locale |
+| Selector entries | no default entry needed — every page exists | `"default": true` on the entry of the default locale |
+| Reported while building | `UntranslatedPages` — mark the mapping with `"fallback": true` | `MissingPages` — mark the default group with `"default": true` |
+| Best when | most pages are translated, or the site should never navigate away from the locale | the folders stay in sync, or the translations are complete |
+
+To map the default locale's folder, add its content to the group of the locale and exclude
+the files that the locale translates itself, so each page is built once:
+
+```json
+{
+  "build": {
+    "content": [
+      { "files": [ "**/*.md" ], "src": "ja", "dest": ".", "group": "ja" },
+      { "files": [ "**/*.md" ], "src": "en", "dest": ".", "exclude": [ "index.md" ], "group": "ja", "fallback": true }
+    ],
+    "groups": {
+      "ja": { "dest": "ja" }
+    }
+  }
+}
+```
+
+The `"fallback"` marker tells the build which mapping provides the default locale's pages,
+so it can [report the pages served untranslated](#report-pages-served-untranslated). Links,
+images and TOC includes between the folders are resolved — see
+[links to mapped resources](links-and-cross-references.md#links-to-mapped-resources). The
+pages of the fallback folder are part of the locale's page list, so the
+[locale selector](#selecting-a-locale) opens them like any other page of the locale: the
+reader stays on the untranslated page, under the locale's own URL.
+
+With a complete folder per locale instead, the
+[selector falls back to the default locale](#selecting-a-locale) when a page has no
+translation, and the build [reports the missing pages](#report-missing-translations).
 
 ### Report missing translations
 
