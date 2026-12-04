@@ -73,38 +73,34 @@ public sealed class DocumentBuilder : IDisposable
 
         var noContentFound = true;
         var emptyContentGroups = new List<string>();
-
-        // The default group builds first, whatever the order of the groups in the config,
-        // so that the uids it defines are the fallback of the other groups: a uid that only
-        // the default group defines resolves to its page, like a page without a translation
-        // resolves to the page of the default locale. The manifests keep the order of the
-        // groups of the config.
         var defaultXRefSpecs = default(ConcurrentDictionary<string, XRefSpec>);
         var builtManifests = new Manifest[parameters.Count];
-        foreach (var (parameter, index) in parameters.Select((p, i) => (p, i)).OrderBy(p => p.p.GroupInfo?.Default == true ? 0 : 1))
+
+        // The groups whose file sets are disjoint — the version groups, whose folders hold
+        // one version each — build in one round: one host service set, one compile and one
+        // link phase for all of them, each file keeping the group it was collected for.
+        // Groups that share files, as the fallback folders of the locales do, build one
+        // round per group, as always: their shared files are built per group, once each.
+        var foldToOneRound = parameters.Count > 1 && HasDisjointFileSets(parameters);
+        if (foldToOneRound)
         {
-            if (parameter.CustomLinkResolver != null)
+            if (parameters[0].CustomLinkResolver != null)
             {
-                if (_container.TryGetExport(parameter.CustomLinkResolver, out ICustomHrefGenerator chg))
+                if (_container.TryGetExport(parameters[0].CustomLinkResolver, out ICustomHrefGenerator chg))
                 {
-                    parameter.ApplyTemplateSettings.HrefGenerator = chg;
+                    parameters[0].ApplyTemplateSettings.HrefGenerator = chg;
                 }
                 else
                 {
-                    Logger.LogWarning($"Custom href generator({parameter.CustomLinkResolver}) is not found.");
+                    Logger.LogWarning($"Custom href generator({parameters[0].CustomLinkResolver}) is not found.");
                 }
             }
-            FileAbstractLayerBuilder falBuilder = FileAbstractLayerBuilder.Default
-                    .ReadFromRealFileSystem(EnvironmentContext.BaseDirectory)
-                    .WriteToRealFileSystem(parameter.OutputBaseDir);
+            EnvironmentContext.FileAbstractLayerImpl = FileAbstractLayerBuilder.Default
+                .ReadFromRealFileSystem(EnvironmentContext.BaseDirectory)
+                .WriteToRealFileSystem(parameters[0].OutputBaseDir)
+                .Create();
 
-            EnvironmentContext.FileAbstractLayerImpl = falBuilder.Create();
-
-            if (parameter.Files.Count == 0)
-            {
-                builtManifests[index] = new Manifest { SourceBasePath = StringExtension.ToNormalizedPath(EnvironmentContext.BaseDirectory) };
-            }
-            else
+            foreach (var parameter in parameters)
             {
                 if (!parameter.Files.EnumerateFiles().Any(static s => s.Type == DocumentType.Article))
                 {
@@ -124,21 +120,84 @@ public sealed class DocumentBuilder : IDisposable
                 {
                     Logger.LogInfo($"Start building for version: {parameter.VersionName}");
                 }
+            }
 
-                // The uids of the default group are the fallback of every other group
-                parameter.FallbackXRefSpecs = parameter.GroupInfo?.Default == true ? null : defaultXRefSpecs;
-
-                using var builder = new SingleDocumentBuilder
+            var oneRoundParameters = CreateOneRoundParameters(parameters);
+            using (var oneRoundBuilder = new SingleDocumentBuilder
+            {
+                MetadataValidators = MetadataValidators.ToList(),
+                Processors = Processors,
+            })
+            {
+                builtManifests[0] = oneRoundBuilder.Build(oneRoundParameters, markdownService, cancellationToken, out _);
+            }
+        }
+        else
+        {
+            // The default group builds first, whatever the order of the groups in the config,
+            // so that the uids it defines are the fallback of the other groups: a uid that only
+            // the default group defines resolves to its page, like a page without a translation
+            // resolves to the page of the default locale. The manifests keep the order of the
+            // groups of the config.
+            foreach (var (parameter, index) in parameters.Select((p, i) => (p, i)).OrderBy(p => p.p.GroupInfo?.Default == true ? 0 : 1))
+            {
+                if (parameter.CustomLinkResolver != null)
                 {
-                    MetadataValidators = MetadataValidators.ToList(),
-                    Processors = Processors,
-                };
-                builtManifests[index] = builder.Build(parameter, markdownService, cancellationToken, out var xrefSpecs);
+                    if (_container.TryGetExport(parameter.CustomLinkResolver, out ICustomHrefGenerator chg))
+                    {
+                        parameter.ApplyTemplateSettings.HrefGenerator = chg;
+                    }
+                    else
+                    {
+                        Logger.LogWarning($"Custom href generator({parameter.CustomLinkResolver}) is not found.");
+                    }
+                }
+                FileAbstractLayerBuilder falBuilder = FileAbstractLayerBuilder.Default
+                        .ReadFromRealFileSystem(EnvironmentContext.BaseDirectory)
+                        .WriteToRealFileSystem(parameter.OutputBaseDir);
 
-                // The first group marked as the default is the fallback of the others
-                if (parameter.GroupInfo?.Default == true && defaultXRefSpecs == null)
+                EnvironmentContext.FileAbstractLayerImpl = falBuilder.Create();
+
+                if (parameter.Files.Count == 0)
                 {
-                    defaultXRefSpecs = xrefSpecs;
+                    builtManifests[index] = new Manifest { SourceBasePath = StringExtension.ToNormalizedPath(EnvironmentContext.BaseDirectory) };
+                }
+                else
+                {
+                    if (!parameter.Files.EnumerateFiles().Any(static s => s.Type == DocumentType.Article))
+                    {
+                        if (!string.IsNullOrEmpty(parameter.GroupInfo?.Name))
+                        {
+                            emptyContentGroups.Add(parameter.GroupInfo.Name);
+                        }
+                    }
+                    else
+                    {
+                        noContentFound = false;
+                    }
+
+                    parameter.Metadata = _postProcessorsManager.PrepareMetadata(parameter.Metadata);
+                    parameter.Metadata = TextDirection.RemoveInvalidDir(parameter.Metadata);
+                    if (!string.IsNullOrEmpty(parameter.VersionName))
+                    {
+                        Logger.LogInfo($"Start building for version: {parameter.VersionName}");
+                    }
+
+                    // The uids of the default group are the fallback of every other group
+                    parameter.FallbackXRefSpecs = parameter.GroupInfo?.Default == true ? null : defaultXRefSpecs;
+
+                    using var builder = new SingleDocumentBuilder
+                    {
+                        MetadataValidators = MetadataValidators.ToList(),
+                        Processors = Processors,
+                    };
+                    builtManifests[index] = builder.Build(parameter, markdownService, cancellationToken, out var xrefSpecs);
+
+                    // The first group marked as the default is the fallback of the others
+                    if (parameter.GroupInfo?.Default == true && defaultXRefSpecs == null)
+                    {
+                        defaultXRefSpecs = xrefSpecs;
+                    }
                 }
             }
         }
@@ -226,6 +285,48 @@ public sealed class DocumentBuilder : IDisposable
             }
             return result;
         }
+    }
+
+    /// <summary>
+    /// Whether no file is collected by two of the builds: the one-round fold keeps the
+    /// path of a file unique, so builds that share files — the fallback folders of the
+    /// locales — build one round per group, as always.
+    /// </summary>
+    private static bool HasDisjointFileSets(IList<DocumentBuildParameters> parameters)
+    {
+        var seen = new HashSet<string>(FilePathComparer.OSPlatformSensitiveStringComparer);
+        return parameters.All(parameter => parameter.Files.EnumerateFiles().All(file => seen.Add(file.File)));
+    }
+
+    /// <summary>
+    /// The parameters of the one-round build of the groups: the files of every group in
+    /// one collection, each keeping the group it was collected for — its output folder,
+    /// its metadata and its root TOC — while the build itself carries what the groups
+    /// share: the template, the moniker definition, the routes and the external xref maps.
+    /// </summary>
+    private static DocumentBuildParameters CreateOneRoundParameters(IList<DocumentBuildParameters> parameters)
+    {
+        var merged = parameters[0].Clone();
+        merged.VersionName = null;
+        merged.VersionDir = null;
+        merged.GroupInfo = null;
+        merged.RootTocPath = null;
+        merged.FallbackXRefSpecs = null;
+
+        var files = new FileCollection(parameters[0].Files);
+        var fileGroups = new Dictionary<string, FileGroup>(FilePathComparer.OSPlatformSensitiveStringComparer);
+        foreach (var parameter in parameters)
+        {
+            foreach (var file in parameter.Files.EnumerateFiles())
+            {
+                files.Add(file.Type, file.BaseDir, [file.File], file.SourceDir, file.DestinationDir);
+                fileGroups[file.File] = new FileGroup(parameter.GroupInfo, parameter.Metadata, parameter.RootTocPath);
+            }
+        }
+
+        merged.Files = files;
+        merged.FileGroups = fileGroups;
+        return merged;
     }
 
     private static MarkdigMarkdownService CreateMarkdigMarkdownService(DocumentBuildParameters parameters)

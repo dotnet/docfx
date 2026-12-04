@@ -124,6 +124,25 @@ the [PowerShell documentation](https://github.com/MicrosoftDocs/PowerShell-Docs/
 Group metadata is also recorded in the `groups` section of `manifest.json`, and each group's
 `xrefmap` is exported as `<group-name>.xrefmap.yml`.
 
+### One build round for the groups
+
+The groups whose file sets are disjoint — the version groups above, whose folders hold one
+version each — are built in one round: one compile and one link phase for all of them, each
+file keeping the group it was collected for. Every group still gets its own output folder,
+its own metadata, its own root TOC and its own `xrefmap`, and a group's `pages.json` still
+lists only its pages, so nothing changes for the reader.
+
+Building the groups together changes two things for the writer:
+
+- The same uid can be defined in several groups, as the same API documented per version
+  is: a reference resolves to the page of the group it is written in, and a uid only the
+  default group defines still resolves to it.
+- A link from a page of one group to a page of another resolves, instead of being reported
+  as a broken link.
+
+Groups that share files, as the [fallback folders](locales.md) of the locales do, are
+always built one round per group: their shared files are built per group, once each.
+
 ### Report missing pages
 
 Every build writes the list of the pages it generated next to them, as a `pages.json` file in

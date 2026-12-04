@@ -60,6 +60,15 @@ public class DocumentBuildParameters
     public ImmutableArray<KeyValuePair<string, string>> Routes { get; set; } = [];
 
     /// <summary>
+    /// The group of each file of a one-round build, by the path the file was collected
+    /// under: the build folds the groups of the docset into one round when their file sets
+    /// are disjoint, and each file keeps the group it was collected for — its output
+    /// folder, its metadata and its root TOC. Null when the build runs one round per
+    /// group, as builds with overlapping file sets do.
+    /// </summary>
+    internal Dictionary<string, FileGroup> FileGroups { get; set; }
+
+    /// <summary>
     /// The uids the default group of the build defines, as the fallback of the uids of this
     /// group: a uid that this group doesn't define resolves to the page of the default
     /// group, like a page without a translation resolves to the page of the default locale.

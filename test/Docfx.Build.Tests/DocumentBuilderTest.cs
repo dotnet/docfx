@@ -877,10 +877,10 @@ public class DocumentBuilderTest : TestBase
         builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
 
         // The xref from the ja page to the uid of the default group links to the English
-        // page. The href is relative to the Japanese page: the source files of the test
-        // live one folder below the working folder, so it climbs that folder too
+        // page: the groups build in one round, and the uid resolves with its source path,
+        // which the link then resolves to the output page, relative to the Japanese one
         var ja = File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html"));
-        Assert.Contains("""<a class="xref" href="../../en/uid-page.html">""", ja);
+        Assert.Contains("""<a class="xref" href="../en/uid-page.html">""", ja);
 
         // A uid the group defines itself still resolves inside the group
         Assert.Contains("""<a class="xref" href="own-uid.html">""", ja);
@@ -927,10 +927,11 @@ public class DocumentBuilderTest : TestBase
         using var builder = new DocumentBuilder(LoadAssemblies(), []);
         builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
 
-        // The xref resolves although the default group comes last in the config. The href
-        // is relative to the Japanese page, climbing the folder of the test's input files
+        // The xref resolves although the default group comes last in the config: the groups
+        // build in one round, and the uid resolves with its source path, which the link
+        // then resolves to the output page, relative to the Japanese one
         var ja = File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html"));
-        Assert.Contains("""<a class="xref" href="../../en/uid-page.html">""", ja);
+        Assert.Contains("""<a class="xref" href="../en/uid-page.html">""", ja);
 
         // The manifest keeps the order of the groups: the ja group first
         var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
@@ -1476,6 +1477,113 @@ public class DocumentBuilderTest : TestBase
         Assert.Equal("docs/a.html", entry.Output[".html"].RelativePath.ToNormalizedPath());
         var unrouted = Assert.Single(manifest.Files, f => f.SourceRelativePath.Replace('\\', '/').EndsWith("plain.md"));
         Assert.Equal("plain.html", unrouted.Output[".html"].RelativePath.ToNormalizedPath());
+    }
+
+    [Fact]
+    public void TestBuildFoldsTheGroupsWithDisjointFileSetsIntoOneRound()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Two version groups with disjoint file sets, built in one round: both define the
+        // same uid, and each page resolves it to the page of its own group; a page of one
+        // group links a page of the other, and a uid only the default group defines
+        // resolves to it, as it does in builds that run one round per group
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("v1", @default: true,
+            [
+                ("a.md", """
+                    ---
+                    uid: Shared
+                    title: The v1 page
+                    ---
+                    Defines the uid of v1.
+                    """),
+                ("only-v1.md", """
+                    ---
+                    uid: OnlyV1
+                    title: Only in v1
+                    ---
+                    Defines a uid only v1 has.
+                    """),
+                ("x.md", """
+                    # A page of v1
+
+                    [The shared page](xref:Shared), [the v2 page](../v2/b.md) and [the page only v1 has](xref:OnlyV1).
+                    """),
+            ]),
+            CreateGroupParameters("v2", @default: false,
+            [
+                ("a.md", """
+                    ---
+                    uid: Shared
+                    title: The v2 page
+                    ---
+                    Defines the uid of v2.
+                    """),
+                ("b.md", "# A page of v2"),
+                ("y.md", """
+                    # A page of v2
+
+                    [The shared page](xref:Shared) and [the page only v1 has](xref:OnlyV1).
+                    """),
+            ]),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The pages of each group are published under its own folder
+        Assert.True(File.Exists(Path.Combine(_outputFolder, "v1", "a.html")), "v1/a.html is missing");
+        Assert.True(File.Exists(Path.Combine(_outputFolder, "v2", "a.html")), "v2/a.html is missing");
+
+        // The same uid resolves to the page of the group that references it, and a uid
+        // only the default group defines resolves to it
+        var x = File.ReadAllText(Path.Combine(_outputFolder, "v1", "x.html"));
+        Assert.Contains("""<a class="xref" href="a.html">""", x);
+        Assert.Contains("""<a class="xref" href="only-v1.html">""", x);
+        var y = File.ReadAllText(Path.Combine(_outputFolder, "v2", "y.html"));
+        Assert.Contains("""<a class="xref" href="a.html">""", y);
+        Assert.Contains("""<a class="xref" href="../v1/only-v1.html">""", y);
+
+        // A link to a page of the other group resolves, as the groups build together
+        Assert.Contains("""<a href="../v2/b.html">""", x);
+
+        // The manifest carries the group of each page, and its output under the group's
+        // folder
+        var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+        var shared = manifest.Files.Where(f => Path.GetFileName(f.SourceRelativePath) == "a.md").ToList();
+        Assert.Equal(2, shared.Count);
+        Assert.Contains(shared, f => f.Version == "v1" && f.Group == "v1" && f.Output[".html"].RelativePath == "v1/a.html");
+        Assert.Contains(shared, f => f.Version == "v2" && f.Group == "v2" && f.Output[".html"].RelativePath == "v2/a.html");
+        Assert.Contains(manifest.Groups, g => g.Name == "v1" && g.XRefmap == "v1.xrefmap.yml");
+        Assert.Contains(manifest.Groups, g => g.Name == "v2" && g.XRefmap == "v2.xrefmap.yml");
+
+        // Each group keeps the xref map of its own uids
+        var v1Map = File.ReadAllText(Path.Combine(_outputFolder, "v1.xrefmap.yml"));
+        Assert.Contains("v1/a.html", v1Map);
+        Assert.DoesNotContain("v2/a.html", v1Map);
+        var v2Map = File.ReadAllText(Path.Combine(_outputFolder, "v2.xrefmap.yml"));
+        Assert.Contains("v2/a.html", v2Map);
+        Assert.DoesNotContain("v1/a.html", v2Map);
+
+        DocumentBuildParameters CreateGroupParameters(string group, bool @default, (string file, string content)[] markdownFiles)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(f => CreateFile($"{group}/{f.file}", f.content, _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = settings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
+            };
+        }
     }
 
     private static void AssertPageList(string path, string[] expectedPages)

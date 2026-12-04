@@ -96,7 +96,10 @@ class HostServiceCreator
         var invalidFiles = new ConcurrentBag<string>();
         files.RunAll(file =>
         {
-            var (model, valid) = Load(processor, parameters.Metadata, parameters.FileMetadata, file);
+            // In a one-round build, each file is loaded with the metadata of the group it
+            // was collected for
+            var metadata = _context.GetFileGroup(file.File)?.Metadata ?? parameters.Metadata;
+            var (model, valid) = Load(processor, metadata, parameters.FileMetadata, file);
             if (model != null)
             {
                 models.Add(model);
