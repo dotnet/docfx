@@ -66,6 +66,7 @@ class SingleDocumentBuilder : IDisposable
         Directory.CreateDirectory(parameters.OutputBaseDir);
 
         var context = new DocumentBuildContext(parameters, cancellationToken);
+        context.MonikerDefinition = parameters.MonikerDefinition;
 
         // Start building document...
         var templateProcessor = parameters.TemplateManager?.GetTemplateProcessor(context, parameters.MaxParallelism)
