@@ -12,9 +12,12 @@ export type SiteEntry = {
   url: string,
   /** The monikers this version covers, e.g. `net-5.0 net-7.0`. */
   moniker?: string,
+  /** Whether this entry is the default locale: missing translations of a page fall back to it. */
+  default?: boolean,
 }
 
 const manifestCache = new Map<string, Promise<SiteEntry[]>>()
+const pagesCache = new Map<string, Promise<Set<string> | null>>()
 
 /**
  * Ensures a base URL ends with `/`, so `/repo/v2.0` matches pages under `/repo/v2.0/`
@@ -39,6 +42,9 @@ export function parseEntries(content: unknown, baseUrl: string): SiteEntry[] {
       const entry: SiteEntry = { label: item.label, url: normalizeUrl(new URL(item.url, baseUrl).href) }
       if (typeof item?.moniker === 'string' && item.moniker !== '') {
         entry.moniker = item.moniker
+      }
+      if (item?.default === true) {
+        entry.default = true
       }
       entries.push(entry)
     }
@@ -249,11 +255,12 @@ export async function versionSelector(): Promise<TemplateResult | string> {
 }
 
 /**
- * Renders the locale selector in the navbar when more than one locale is available.
+ * Renders the locale selector in the navbar when more than one locale is available. Missing
+ * translations fall back to the same page in the default locale, when one is declared.
  */
 export async function localeSelector(): Promise<TemplateResult | string> {
   const { locales } = await options()
-  return siteSelector('changeLocale', 'translate', loadEntries(locales))
+  return siteSelector('changeLocale', 'translate', loadEntries(locales), { fallbackToDefaultLocale: true })
 }
 
 /**
@@ -322,7 +329,7 @@ export async function applyMonikerFilter(): Promise<boolean> {
   return applyMonikerSelection(selected)
 }
 
-async function siteSelector(locId: string, icon: string, entries: Promise<SiteEntry[]>): Promise<TemplateResult | string> {
+async function siteSelector(locId: string, icon: string, entries: Promise<SiteEntry[]>, options: { fallbackToDefaultLocale?: boolean } = {}): Promise<TemplateResult | string> {
   const items = await entries
   const current = findCurrentEntry(items, window.location.href)
 
@@ -357,13 +364,62 @@ async function siteSelector(locId: string, icon: string, entries: Promise<SiteEn
       return
     }
 
-    // Navigate to the same page in the selected version or locale, falling back to the
-    // nearest existing page when the same page is missing. The query string and the
-    // fragment of the current page are preserved.
+    // Navigate to the same page in the selected version or locale, falling back to the same
+    // page in the default locale when a translation is missing, and to the nearest existing
+    // page otherwise. The query string and the fragment of the current page are preserved.
     const entry = findTargetEntry(candidatesByLabel.get(target.label) ?? [target], window.location.href)
-    const destination = await resolveDestination(current, entry, window.location.href)
-    window.location.href = new URL(destination + window.location.search + window.location.hash, window.location.href).href
+    const destination = await resolveDestination(current, entry, window.location.href, {
+      getPages: fetchPages,
+      defaultEntry: options.fallbackToDefaultLocale ? findDefaultEntry(items, window.location.href) : null,
+    })
+    const url = new URL(destination + window.location.search + window.location.hash, window.location.href).href
+    // The fallback can resolve to the page the reader is already on, e.g. when the current
+    // locale is the default one and the page has no translation: stay on the untranslated page
+    if (url !== window.location.href) {
+      window.location.href = url
+    }
   }
+}
+
+/**
+ * Finds the entry of the default locale for the current page: the entry marked `default`
+ * names the default locale, and of the entries with that label the one that shares the most
+ * of the current page URL is used, so that the version segment of the URL is preserved.
+ */
+export function findDefaultEntry(entries: SiteEntry[], href: string): SiteEntry | null {
+  const marked = entries.find(entry => entry.default)
+  if (!marked) {
+    return null
+  }
+  return findTargetEntry(entries.filter(entry => entry.label === marked.label), href)
+}
+
+/**
+ * Loads the page list docfx writes next to the pages of each version or locale site: the
+ * pages the site serves, relative to its root. Returns `null` when the list is not served,
+ * e.g. for a version built by a tool other than docfx.
+ */
+function fetchPages(entry: SiteEntry): Promise<Set<string> | null> {
+  const url = new URL('pages.json', entry.url).href
+  let pages = pagesCache.get(url)
+  if (!pages) {
+    pages = fetch(url)
+      .then(res => res.ok ? res.json() : null, () => null)
+      .then(content => parsePages(content), () => null)
+    pagesCache.set(url, pages)
+  }
+  return pages
+}
+
+/**
+ * Parses a page list: either `{ "pages": [...] }` or the pages array itself.
+ */
+export function parsePages(content: unknown): Set<string> | null {
+  const items = Array.isArray(content) ? content : (content as { pages?: unknown })?.pages
+  if (!Array.isArray(items)) {
+    return null
+  }
+  return new Set(items.filter((page): page is string => typeof page === 'string' && page !== ''))
 }
 
 async function pageExists(url: string): Promise<boolean | null> {
@@ -373,31 +429,106 @@ async function pageExists(url: string): Promise<boolean | null> {
     .then(res => res.ok ? true : res.status === 404 ? false : null, () => null)
 }
 
+export type DestinationOptions = {
+  /** Resolves the pages of a version or locale site, `null` when they are unknown. */
+  getPages?: (entry: SiteEntry) => Promise<Set<string> | null>,
+  /**
+   * The default locale entry for the current page: when the page has no translation in the
+   * target locale, the same page of the default locale is opened instead.
+   */
+  defaultEntry?: SiteEntry | null,
+  /** Probes a page URL, `null` when probing is unavailable. Used without a page list. */
+  probe?: (url: string) => Promise<boolean | null>,
+}
+
 /**
  * Resolves the destination to navigate to when switching from the page `href` to the
- * `target` entry: the same page under the target's URL when it exists, otherwise the
- * nearest existing ancestor directory — so that other URL segments such as the locale
- * are preserved —, falling back to the target's home page. When probing is unavailable
- * (e.g. a cross-origin target that doesn't allow CORS), the same page is kept, like a
- * plain link to it. The destination is an absolute URL on the target's origin, without
- * query string or fragment.
+ * `target` entry: the same page under the target's URL when the target's page list contains
+ * it, otherwise the same page under the default locale's URL, and otherwise the nearest
+ * existing page of the target — the index page of the closest ancestor folder —, falling
+ * back to the target's home page. Without a page list (e.g. a version built by another
+ * tool), the page is probed with a `HEAD` request and the nearest existing ancestor
+ * directory is used; when probing is unavailable, the same page is kept, like a plain link
+ * to it. The destination is an absolute URL on the target's origin, without query string
+ * or fragment.
  */
-export async function resolveDestination(current: SiteEntry, target: SiteEntry, href: string, probe: (url: string) => Promise<boolean | null> = pageExists): Promise<string> {
+export async function resolveDestination(current: SiteEntry, target: SiteEntry, href: string, options: DestinationOptions = {}): Promise<string> {
   const home = normalizeUrl(new URL(target.url, href).href)
   const samePage = resolveEntryUrl(current, target, href)?.split(/[?#]/)[0]
   if (!samePage) {
     return home
   }
-  const exists = await probe(samePage)
+
+  const pages = options.getPages ? await options.getPages(target) : null
+  if (pages) {
+    const page = pagePath(target, samePage)
+    if (pages.has(page)) {
+      return samePage
+    }
+
+    if (options.defaultEntry && options.defaultEntry.url !== target.url) {
+      const defaultPage = await resolvePageInEntry(current, options.defaultEntry, href, options.getPages)
+      if (defaultPage) {
+        return defaultPage
+      }
+    }
+
+    const nearest = nearestPage(pages, page)
+    return nearest ? target.url + nearest : home
+  }
+
+  const exists = await (options.probe ?? pageExists)(samePage)
   if (exists === true) {
     return samePage
   }
   if (exists === false) {
     // Walk up from the missing page towards the target's home page, treating probes
     // that can't determine existence as "not found"
-    return walkUpToExisting(home, samePage, async url => (await probe(url)) === true)
+    return walkUpToExisting(home, samePage, async url => (await (options.probe ?? pageExists)(url)) === true)
   }
   return samePage
+}
+
+/**
+ * Resolves the URL of the same page in the `entry` of the default locale, when that entry's
+ * page list contains it. Returns `null` otherwise.
+ */
+async function resolvePageInEntry(current: SiteEntry, entry: SiteEntry, href: string, getPages: (entry: SiteEntry) => Promise<Set<string> | null> | undefined): Promise<string | null> {
+  const pageUrl = resolveEntryUrl(current, entry, href)?.split(/[?#]/)[0]
+  if (!pageUrl) {
+    return null
+  }
+  const pages = await getPages?.(entry)
+  return pages?.has(pagePath(entry, pageUrl)) ? pageUrl : null
+}
+
+/**
+ * Extracts the path of a page relative to the root of its version or locale site.
+ */
+function pagePath(entry: SiteEntry, pageUrl: string): string {
+  return pageUrl.slice(entry.url.length)
+}
+
+/**
+ * Finds the nearest existing page of a page list for `page`: the page itself, or the index
+ * page of the closest ancestor folder, e.g. `guide/advanced/x.html` falls back to
+ * `guide/advanced/index.html`, then `guide/index.html`. Returns `null` when none exists.
+ */
+export function nearestPage(pages: Set<string>, page: string): string | null {
+  if (pages.has(page)) {
+    return page
+  }
+  let folder = page.replace(/[^/]*$/, '')
+  while (true) {
+    const index = folder + 'index.html'
+    if (pages.has(index)) {
+      return index
+    }
+    if (folder === '') {
+      return null
+    }
+    folder = folder.replace(/[^/]+\/$/, '')
+  }
 }
 
 /**

@@ -158,6 +158,13 @@ public sealed class DocumentBuilder : IDisposable
             .WriteToRealFileSystem(parameters[0].OutputBaseDir)
             .Create();
 
+        // The page lists of the versions and locales of the build, for the selectors and the
+        // report of the pages missing from a version or locale
+        PageListGenerator.Generate(parameters, generatedManifest);
+
+        // The root page that redirects the reader to the locale of their browser
+        RootRedirectGenerator.Generate(generatedManifest);
+
         generatedManifest.Files.Sort((a, b) => (a.SourceRelativePath ?? "").CompareTo(b.SourceRelativePath ?? ""));
         generatedManifest.DocfxVersion = typeof(DocumentBuilder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
         JsonUtility.Serialize("manifest.json", generatedManifest, indented: true);
@@ -210,6 +217,7 @@ public sealed class DocumentBuilder : IDisposable
                 TemplateDir = parameters.TemplateDir,
                 Extensions = parameters.MarkdownEngineParameters,
                 Tokens = resource is null ? null : TemplateProcessorUtility.LoadTokens(resource)?.ToImmutableDictionary(),
+                MonikerDefinition = parameters.MonikerDefinition,
             },
             parameters.ConfigureMarkdig);
     }
