@@ -41,6 +41,8 @@ internal class ManifestProcessor
         // Afterwards, m.Item.Model.Content is always IDictionary
         NormalizeToObject();
 
+        RegisterPageMonikers();
+
         // Run getOptions from Template and feed options back to context
         // Template can feed back xref map, actually, the anchor # location can only be determined in template
         FeedOptions();
@@ -59,6 +61,32 @@ internal class ManifestProcessor
     private void UpdateContext()
     {
         _context.ResolveExternalXRefSpec();
+    }
+
+    /// <summary>
+    /// Registers the monikers each page covers, from the moniker zones of its content, for
+    /// the TOC entries that link to the pages.
+    /// </summary>
+    private void RegisterPageMonikers()
+    {
+        if (_context.MonikerDefinition == null)
+        {
+            return;
+        }
+
+        foreach (var m in _manifestWithContext)
+        {
+            if (m.Item.Content is IDictionary<string, object> model
+                && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content)
+                && content is string html)
+            {
+                var monikers = MonikerZones.GetMonikers(html);
+                if (monikers.Count > 0)
+                {
+                    _context.FileMonikers[m.FileModel.Key] = monikers;
+                }
+            }
+        }
     }
 
     private void NormalizeToObject()

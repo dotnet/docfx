@@ -628,6 +628,12 @@ templates, and in the `monikers` of its entry in `manifest.json`, for the toolin
 needs to know which versions a page applies to. A page without zones, and a build without
 a moniker definition, records none.
 
+The [TOC](table-of-contents.md) carries the same information per entry: each entry gets the
+monikers of the page it links to — the topic page of a container entry or the page of a
+leaf entry —, unioned with the monikers of the entries below it, in its `monikers`. The
+model of the TOC and the `toc.json` that the modern template generates carry them. An
+entry that links to no page of the build, whose page covers no moniker, carries none.
+
 ## Differences introduced by DFM syntax
 
 > [!Warning]

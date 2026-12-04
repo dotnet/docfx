@@ -1139,6 +1139,89 @@ public class DocumentBuilderTest : TestBase
         Assert.All(manifestWithoutDefinition.Files, file => Assert.Null(file.Monikers));
     }
 
+    [Fact]
+    public void TestBuildAnnotatesTocEntriesWithTheMonikersOfTheirPages()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // A TOC links zoned pages: an entry takes the monikers of the page it links to,
+        // and a container entry the union with the monikers of its children
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [CreateFile("toc.yml", """
+            - href: zoned.md
+            - name: Folder
+              topicHref: zoned.md
+              items:
+                - href: zoned7.md
+                - href: plain.md
+            """, _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("zoned.md", """
+            # For net-8.0 and later
+
+            ::: moniker range=">= net-8.0"
+            For net-8.0 and later.
+            ::: moniker-end
+            """, _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("zoned7.md", """
+            # For net-7.0
+
+            ::: moniker range="net-7.0"
+            For net-7.0.
+            ::: moniker-end
+            """, _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("plain.md", "# A page without moniker zones", _inputFolder)], _inputFolder, ".");
+
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+            ],
+        };
+
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder) { RawModelExportSettings = { Export = true } },
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                MonikerDefinition = definition,
+            },
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The TOC model carries the monikers of its entries
+        var toc = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "toc.raw.json")));
+        var items = toc["items"].Children().ToList();
+
+        // The leaf entry takes the monikers of the page it links to
+        Assert.Equal(["net-8.0", "net-9.0"], items[0]["monikers"].Select(t => (string)t));
+
+        // The container entry takes them too, unioned with the monikers of its children;
+        // the entry without monikers contributes none
+        Assert.Equal(["net-8.0", "net-9.0", "net-7.0"], items[1]["monikers"].Select(t => (string)t));
+        var children = items[1]["items"].Children().ToList();
+        Assert.Equal(["net-7.0"], children[0]["monikers"].Select(t => (string)t));
+        Assert.Null(children[1]["monikers"]);
+
+        // Without a moniker definition, the entries carry no monikers
+        Directory.Delete(_outputFolder, recursive: true);
+        parameters[0].MonikerDefinition = null;
+        using (var builderWithoutDefinition = new DocumentBuilder(LoadAssemblies(), []))
+        {
+            builderWithoutDefinition.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+        }
+        var tocWithoutDefinition = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "toc.raw.json")));
+        Assert.Null(tocWithoutDefinition["items"][0]["monikers"]);
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
