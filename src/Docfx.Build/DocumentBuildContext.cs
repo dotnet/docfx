@@ -151,6 +151,12 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     /// </summary>
     internal MonikerRangeMap MonikerRangeMap { get; set; }
 
+    /// <summary>
+    /// The <c>routes</c> map of the build: where a file is published, by where it comes
+    /// from. Null when no route is configured.
+    /// </summary>
+    internal Routes Routes { get; set; }
+
     public ConcurrentDictionary<string, HashSet<string>> TocMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
     public HashSet<string> XRef { get; } = [];

@@ -53,6 +53,13 @@ public class DocumentBuildParameters
     public ImmutableArray<KeyValuePair<string, string>> MonikerRange { get; set; } = [];
 
     /// <summary>
+    /// The <c>routes</c> build option: a map of source folders to output folders, where a
+    /// file is published, by where it comes from. A route wins over the <c>src</c>/<c>dest</c>
+    /// mapping of the <see cref="Files"/> that collected the file.
+    /// </summary>
+    public ImmutableArray<KeyValuePair<string, string>> Routes { get; set; } = [];
+
+    /// <summary>
     /// The uids the default group of the build defines, as the fallback of the uids of this
     /// group: a uid that this group doesn't define resolves to the page of the default
     /// group, like a page without a translation resolves to the page of the default locale.

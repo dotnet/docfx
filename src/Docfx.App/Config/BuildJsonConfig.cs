@@ -257,6 +257,23 @@ internal class BuildJsonConfig
     public Dictionary<string, string> MonikerRange { get; set; }
 
     /// <summary>
+    /// A map of source folders to output folders: where a file is published, by where it
+    /// comes from. A file under a source folder is published under the output folder, at
+    /// the path it has below the source one.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// "routes": {
+    ///   "docs/v1/": "docs/",
+    ///   "docs/v2/": "docs/"
+    /// }
+    /// </code>
+    /// </example>
+    [JsonProperty("routes")]
+    [JsonPropertyName("routes")]
+    public Dictionary<string, string> Routes { get; set; }
+
+    /// <summary>
     /// Specifies the options for the sitemap.xml file.
     /// </summary>
     [JsonProperty("sitemap")]
