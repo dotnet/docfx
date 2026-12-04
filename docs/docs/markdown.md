@@ -634,6 +634,12 @@ leaf entry —, unioned with the monikers of the entries below it, in its `monik
 model of the TOC and the `toc.json` that the modern template generates carry them. An
 entry that links to no page of the build, whose page covers no moniker, carries none.
 
+A page whose zones are all dropped is reported when a TOC entry links to it: the page
+covers no moniker and shows only its content outside the zones, so the entry leads to a
+page with little or nothing on it for every version. The `BlankTocPage` warning names the
+page and the TOC entry that links to it, and its severity can be changed with the
+[`rules`](../reference/docfx-json-reference.md#rules) option.
+
 ## Differences introduced by DFM syntax
 
 > [!Warning]
