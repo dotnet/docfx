@@ -13,6 +13,8 @@ a locale selector in the navbar that behaves like the one on
 - Incomplete translations are covered by [two models](#incomplete-translations): the folder
   of the default locale mapped into each locale, or complete folders with the selector
   falling back to the default locale.
+- Pages that exist in several locales declare their translations to
+  [search engines](#search-engines) with `hreflang` alternates.
 
 Locales can be combined with [multiple versions](versioning.md#combining-versions-and-locales)
 and [moniker sections](markdown.md#moniker-sections), e.g. `/repo/v2.0/en/` and `/repo/v2.0/ja/`,
@@ -219,6 +221,25 @@ other page of the locale.
 
 Both reports complement each other: `MissingPages` for the sites that keep one complete
 folder per locale, `UntranslatedPages` for the sites that map the default locale's folder.
+
+## Search engines
+
+Declare the locale of each group and the base URL of the site, and every page that exists in
+more than one locale tells search engines where its translations are, with
+[`hreflang` alternates](https://developers.google.com/search/docs/specialty/international/localized-versions)
+in its head:
+
+- the locale of each group is declared with the `locale` key of the
+  [`groups` config](../reference/docfx-json-reference.md#groups), as a language tag like
+  `en` or `zh-CN`;
+- the base URL is the `baseUrl` of the [`sitemap` config](../reference/docfx-json-reference.md#sitemap),
+  because `hreflang` alternates are absolute URLs: the alternate of a page is
+  `<baseUrl>/<dest>/<page>`, the URL the [locale selector](#configure-the-locale-selector)
+  would navigate to.
+
+A page gets one alternate per locale that serves it, including its own. Pages that exist in
+a single locale get none, and so does a site without a base URL or with fewer than two
+locales declared.
 
 ## Redirect to the default locale
 

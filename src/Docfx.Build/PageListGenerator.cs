@@ -18,7 +18,6 @@ namespace Docfx.Build.Engine;
 static class PageListGenerator
 {
     private const string PageListFileName = "pages.json";
-    private const string HtmlExtension = ".html";
     private const int MaxPagesInMessage = 5;
 
     /// <summary>
@@ -32,12 +31,12 @@ static class PageListGenerator
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(manifest);
 
-        var destinations = GetGroupDestinations(manifest);
-        var pagesByGroup = GetPagesByGroup(manifest, destinations);
+        var destinations = ManifestPages.GetGroupDestinations(manifest);
+        var pagesByGroup = ManifestPages.GetPagesByGroup(manifest, destinations);
 
-        // The groups built into each output folder: groups that share an output folder —
-        // e.g. a fallback folder that maps the pages of the default locale — form one
-        // documentation set
+        // The pages of each output folder: the union of the pages of the groups built into
+        // it, and the groups built into each of them
+        var pagesByDestination = ManifestPages.GetPagesByDestination(destinations, pagesByGroup);
         var groupsByDestination = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (group, _) in pagesByGroup)
         {
@@ -49,9 +48,8 @@ static class PageListGenerator
             groups.Add(group);
         }
 
-        var pageLists = CollectPageLists(destinations, pagesByGroup);
-        WritePageLists(destinations, pageLists);
-        SuggestMissingPages(parameters, destinations, pageLists, groupsByDestination);
+        WritePageLists(destinations, CollectPageLists(destinations, pagesByGroup));
+        SuggestMissingPages(parameters, destinations, pagesByDestination, groupsByDestination);
         SuggestUntranslatedPages(GetUntranslatedByDestination(parameters, destinations, manifest), groupsByDestination);
     }
 
@@ -94,7 +92,7 @@ static class PageListGenerator
 
             foreach (var output in file.Output.Values)
             {
-                var page = GetPage(output?.RelativePath, destination);
+                var page = ManifestPages.GetPage(output?.RelativePath, destination);
                 if (page != null)
                 {
                     if (!result.TryGetValue(destination, out var pages))
@@ -128,82 +126,6 @@ static class PageListGenerator
         var separator = Path.DirectorySeparatorChar;
         var comparison = PathUtility.IsPathCaseInsensitive() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return path.StartsWith(folder.TrimEnd(separator, Path.AltDirectorySeparatorChar) + separator, comparison);
-    }
-
-    /// <summary>
-    /// The output folder of every group of the build, relative to the output folder of the
-    /// build and with `/` separators. The files of the group are written below that folder.
-    /// </summary>
-    private static Dictionary<string, string> GetGroupDestinations(Manifest manifest)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            // The files of the build that belong to no group are written to the output root
-            [string.Empty] = string.Empty,
-        };
-
-        foreach (var group in manifest.Groups ?? [])
-        {
-            if (group?.Name != null)
-            {
-                result[group.Name] = (group.Destination ?? string.Empty).Replace('\\', '/').TrimEnd('/');
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// The pages of every group that has any: the <c>.html</c> pages of the group relative
-    /// to its own output folder.
-    /// </summary>
-    private static Dictionary<string, HashSet<string>> GetPagesByGroup(Manifest manifest, IReadOnlyDictionary<string, string> destinations)
-    {
-        var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-
-        foreach (var file in manifest.Files)
-        {
-            var group = file.Group ?? string.Empty;
-            if (!destinations.TryGetValue(group, out var destination))
-            {
-                continue;
-            }
-
-            foreach (var output in file.Output.Values)
-            {
-                // A page of the group, relative to the group's own output folder
-                var page = GetPage(output?.RelativePath, destination);
-                if (page == null)
-                {
-                    continue;
-                }
-
-                if (!result.TryGetValue(group, out var pages))
-                {
-                    pages = result[group] = [];
-                }
-                pages.Add(page);
-            }
-        }
-
-        return result;
-    }
-
-    /// <summary>
-    /// The page an output file writes into an output folder, relative to that folder, or
-    /// null when the file is not an <c>.html</c> page of the folder.
-    /// </summary>
-    private static string GetPage(string relativePath, string destination)
-    {
-        relativePath = relativePath?.Replace('\\', '/');
-        if (string.IsNullOrEmpty(relativePath) || !relativePath.EndsWith(HtmlExtension, StringComparison.OrdinalIgnoreCase))
-        {
-            return null;
-        }
-
-        return destination.Length == 0 || (relativePath.Length > destination.Length + 1 && relativePath.StartsWith(destination + "/", StringComparison.OrdinalIgnoreCase))
-            ? relativePath[(destination.Length == 0 ? 0 : destination.Length + 1)..]
-            : null;
     }
 
     /// <summary>
@@ -363,7 +285,7 @@ static class PageListGenerator
     private static void SuggestMissingPages(
         IList<DocumentBuildParameters> parameters,
         Dictionary<string, string> destinations,
-        IReadOnlyDictionary<string, HashSet<string>> pageLists,
+        Dictionary<string, HashSet<string>> pagesByDestination,
         Dictionary<string, List<string>> groupsByDestination)
     {
         var defaultGroups = parameters
@@ -385,7 +307,7 @@ static class PageListGenerator
 
         var defaultGroup = defaultGroups[0];
         var defaultDestination = destinations[defaultGroup];
-        var defaultPages = pageLists.GetValueOrDefault(defaultDestination) ?? [];
+        var defaultPages = pagesByDestination.GetValueOrDefault(defaultDestination) ?? [];
 
         foreach (var (destination, groups) in groupsByDestination)
         {
@@ -394,7 +316,7 @@ static class PageListGenerator
                 continue;
             }
 
-            var pages = pageLists[destination];
+            var pages = pagesByDestination[destination];
             var missing = defaultPages.Where(page => !pages.Contains(page)).Order(StringComparer.OrdinalIgnoreCase).ToList();
             if (missing.Count == 0)
             {
