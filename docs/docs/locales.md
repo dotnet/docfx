@@ -193,6 +193,11 @@ With a complete folder per locale instead, the
 [selector falls back to the default locale](#selecting-a-locale) when a page has no
 translation, and the build [reports the missing pages](#report-missing-translations).
 
+The [cross references](links-and-cross-references.md) of a page follow the same fallback: a
+`<xref>` or `[link](xref:...)` to a uid that only the default locale defines links to the
+page of the default locale. Mark the group of the default locale with `"default": true`
+for that.
+
 ### Report missing translations
 
 Mark the default locale's group with `"default": true` to have the build compare the pages

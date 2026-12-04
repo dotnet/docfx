@@ -25,6 +25,7 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         AllSourceFiles = GetAllSourceFiles(parameters.Files.EnumerateFiles());
         GroupInfo = parameters.GroupInfo;
         MaxParallelism = parameters.MaxParallelism;
+        FallbackXRefSpecs = parameters.FallbackXRefSpecs;
 
         if (parameters.XRefMaps.Length > 0)
         {
@@ -123,6 +124,13 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     public ConcurrentDictionary<string, string> FileMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
     public ConcurrentDictionary<string, XRefSpec> XRefSpecMap { get; } = new();
+
+    /// <summary>
+    /// The uids the default group of the build defines, as the fallback of the uids of this
+    /// group: a uid that this group doesn't define resolves to the page of the default
+    /// group. Null for the default group itself and for builds without one.
+    /// </summary>
+    public ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; }
 
     public ConcurrentDictionary<string, HashSet<string>> TocMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
@@ -398,6 +406,13 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         }
 
         if (XRefSpecMap.TryGetValue(uid, out XRefSpec xref))
+        {
+            return xref;
+        }
+
+        // A uid that no page of this group defines resolves from the default group, the
+        // source the closest to this documentation set, before the external xref maps
+        if (FallbackXRefSpecs != null && FallbackXRefSpecs.TryGetValue(uid, out xref))
         {
             return xref;
         }
