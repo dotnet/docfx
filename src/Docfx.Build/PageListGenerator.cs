@@ -15,7 +15,6 @@ namespace Docfx.Build.Engine;
 static class PageListGenerator
 {
     private const string PageListFileName = "pages.json";
-    private const string HtmlExtension = ".html";
     private const int MaxPagesInMessage = 5;
 
     /// <summary>
@@ -29,10 +28,34 @@ static class PageListGenerator
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(manifest);
 
-        var destinations = GetGroupDestinations(manifest);
-        var pagesByGroup = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        var untranslatedByGroup = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var destinations = ManifestPages.GetGroupDestinations(manifest);
+        var pagesByGroup = ManifestPages.GetPagesByGroup(manifest, destinations);
 
+        // The pages of each output folder: the union of the pages of the groups built into
+        // it, and the groups built into each of them
+        var pagesByDestination = ManifestPages.GetPagesByDestination(destinations, pagesByGroup);
+        var groupsByDestination = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (group, _) in pagesByGroup)
+        {
+            var destination = destinations[group];
+            groupsByDestination.TryAdd(destination, []);
+            groupsByDestination[destination].Add(group);
+        }
+
+        WritePageLists(pagesByDestination);
+        SuggestMissingPages(parameters, destinations, pagesByDestination, groupsByDestination);
+        SuggestUntranslatedPages(GetUntranslatedByDestination(parameters, destinations, manifest), groupsByDestination);
+    }
+
+    /// <summary>
+    /// The pages of each output folder that are served untranslated: the pages of the
+    /// fallback mappings of the groups built into the folder.
+    /// </summary>
+    private static Dictionary<string, HashSet<string>> GetUntranslatedByDestination(
+        IList<DocumentBuildParameters> parameters,
+        Dictionary<string, string> destinations,
+        Manifest manifest)
+    {
         // The source folders of the fallback mappings of each group: pages built from them
         // are served untranslated from the default locale
         var fallbackFoldersByGroup = parameters
@@ -42,80 +65,41 @@ static class PageListGenerator
                 p => p.FallbackSourceFolders.Select(Path.GetFullPath).ToList(),
                 StringComparer.OrdinalIgnoreCase);
 
-        foreach (var file in manifest.Files)
+        if (fallbackFoldersByGroup.Count == 0)
+        {
+            return [];
+        }
+
+        var result = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in manifest.Files ?? [])
         {
             var group = file.Group ?? string.Empty;
-            if (!destinations.TryGetValue(group, out var destination))
+            if (!fallbackFoldersByGroup.TryGetValue(group, out var fallbackFolders) || !destinations.TryGetValue(group, out var destination))
             {
                 continue;
             }
 
-            var untranslated = fallbackFoldersByGroup.TryGetValue(group, out var fallbackFolders) && IsFromFallbackFolder(file, fallbackFolders, manifest.SourceBasePath);
+            var untranslated = IsFromFallbackFolder(file, fallbackFolders, manifest.SourceBasePath);
+            if (!untranslated)
+            {
+                continue;
+            }
 
             foreach (var output in file.Output.Values)
             {
-                var relativePath = output?.RelativePath?.Replace('\\', '/');
-                if (string.IsNullOrEmpty(relativePath) || !relativePath.EndsWith(HtmlExtension, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
-                // A page of the group, relative to the group's own output folder
-                var page = destination.Length == 0 || (relativePath.Length > destination.Length + 1 && relativePath.StartsWith(destination + "/", StringComparison.OrdinalIgnoreCase))
-                    ? relativePath[(destination.Length == 0 ? 0 : destination.Length + 1)..]
-                    : null;
+                var page = ManifestPages.GetPage(output?.RelativePath, destination);
                 if (page != null)
                 {
-                    if (!pagesByGroup.TryGetValue(group, out var groupPages))
+                    if (!result.TryGetValue(destination, out var pages))
                     {
-                        groupPages = pagesByGroup[group] = [];
+                        pages = result[destination] = new(StringComparer.OrdinalIgnoreCase);
                     }
-                    groupPages.Add(page);
-
-                    if (untranslated)
-                    {
-                        if (!untranslatedByGroup.TryGetValue(group, out var untranslatedPages))
-                        {
-                            untranslatedPages = untranslatedByGroup[group] = [];
-                        }
-                        untranslatedPages.Add(page);
-                    }
+                    pages.Add(page);
                 }
             }
         }
 
-        // The pages of each output folder: the union of the pages of the groups built into
-        // it. Groups that share an output folder — e.g. a fallback folder that maps the
-        // pages of the default locale — form one documentation set.
-        var pagesByDestination = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        var groupsByDestination = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (group, pages) in pagesByGroup)
-        {
-            var destination = destinations[group];
-            if (!pagesByDestination.TryGetValue(destination, out var destinationPages))
-            {
-                destinationPages = pagesByDestination[destination] = new(StringComparer.OrdinalIgnoreCase);
-                groupsByDestination[destination] = [];
-            }
-            destinationPages.UnionWith(pages);
-            groupsByDestination[destination].Add(group);
-        }
-
-        WritePageLists(pagesByDestination);
-        SuggestMissingPages(parameters, destinations, pagesByDestination, groupsByDestination);
-
-        // The pages served untranslated of each output folder
-        var untranslatedByDestination = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (group, pages) in untranslatedByGroup)
-        {
-            var destination = destinations[group];
-            if (!untranslatedByDestination.TryGetValue(destination, out var destinationPages))
-            {
-                destinationPages = untranslatedByDestination[destination] = new(StringComparer.OrdinalIgnoreCase);
-            }
-            destinationPages.UnionWith(pages);
-        }
-        SuggestUntranslatedPages(untranslatedByDestination, groupsByDestination);
+        return result;
     }
 
     /// <summary>
@@ -137,29 +121,6 @@ static class PageListGenerator
         var separator = Path.DirectorySeparatorChar;
         var comparison = PathUtility.IsPathCaseInsensitive() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return path.StartsWith(folder.TrimEnd(separator, Path.AltDirectorySeparatorChar) + separator, comparison);
-    }
-
-    /// <summary>
-    /// The output folder of every group of the build, relative to the output folder of the
-    /// build and with `/` separators. The files of the group are written below that folder.
-    /// </summary>
-    private static Dictionary<string, string> GetGroupDestinations(Manifest manifest)
-    {
-        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
-        {
-            // The files of the build that belong to no group are written to the output root
-            [string.Empty] = string.Empty,
-        };
-
-        foreach (var group in manifest.Groups ?? [])
-        {
-            if (group?.Name != null)
-            {
-                result[group.Name] = (group.Destination ?? string.Empty).Replace('\\', '/').TrimEnd('/');
-            }
-        }
-
-        return result;
     }
 
     private static void WritePageLists(Dictionary<string, HashSet<string>> pagesByDestination)

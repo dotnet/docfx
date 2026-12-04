@@ -317,7 +317,9 @@ definition file holds either the same object or the moniker list directly.
 
 ### `sitemap`
 
-Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file:
+Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file.
+The `baseUrl` is also the base URL of the [`hreflang` alternates](../docs/locales.md#search-engines)
+of the pages that exist in several locales:
 
 ```json
 {

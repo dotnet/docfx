@@ -324,6 +324,53 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildWritesHreflangAlternatesForPagesThatExistInSeveralLocales()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site with the locale of each group and the base URL of the
+        // site declared, so search engines can be told where the translations of a page are
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var sitemapOptions = new SitemapOptions { BaseUrl = "https://example.com/site" };
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md", "only-en.md"], settings, "en", sitemapOptions),
+            CreateGroupParameters("ja", ["index.md"], settings, "ja", sitemapOptions),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The page that exists in both locales declares its translations, in both directions
+        // and including its own locale
+        Assert.Contains("""<link rel="alternate" hreflang="en" href="https://example.com/site/en/index.html">""", File.ReadAllText(Path.Combine(_outputFolder, "en", "index.html")));
+        Assert.Contains("""<link rel="alternate" hreflang="ja" href="https://example.com/site/ja/index.html">""", File.ReadAllText(Path.Combine(_outputFolder, "en", "index.html")));
+        Assert.Contains("""<link rel="alternate" hreflang="ja" href="https://example.com/site/ja/index.html">""", File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html")));
+        Assert.Contains("""<link rel="alternate" hreflang="en" href="https://example.com/site/en/index.html">""", File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html")));
+
+        // The page that exists in a single locale gets no alternates
+        Assert.DoesNotContain("hreflang", File.ReadAllText(Path.Combine(_outputFolder, "en", "only-en.html")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale, SitemapOptions sitemap)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale },
+                SitemapOptions = sitemap,
+            };
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
