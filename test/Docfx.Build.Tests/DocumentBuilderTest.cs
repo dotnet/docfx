@@ -4,6 +4,7 @@
 using System.Collections.Immutable;
 using System.Net;
 using System.Reflection;
+using System.Xml.Linq;
 using Docfx.Build.ManagedReference;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
@@ -351,6 +352,67 @@ public class DocumentBuilderTest : TestBase
 
         // The page that exists in a single locale gets no alternates
         Assert.DoesNotContain("hreflang", File.ReadAllText(Path.Combine(_outputFolder, "en", "only-en.html")));
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale, SitemapOptions sitemap)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale },
+                SitemapOptions = sitemap,
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildWritesTheAlternatesOfTheLocalizedPagesInTheSitemap()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site with the locale of each group and the base URL of the
+        // site declared, so the sitemap can tell search engines the translations of a page
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var sitemapOptions = new SitemapOptions { BaseUrl = "https://example.com/site" };
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md", "only-en.md"], settings, "en", sitemapOptions),
+            CreateGroupParameters("ja", ["index.md"], settings, "ja", sitemapOptions),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), ["SitemapGenerator"]);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // Every URL of the sitemap that exists in more than one locale declares the same
+        // alternates as the page itself
+        var sitemap = XDocument.Load(Path.Combine(_outputFolder, "sitemap.xml"));
+        var sitemapNamespace = XNamespace.Get("http://www.sitemaps.org/schemas/sitemap/0.9");
+        var xhtmlNamespace = XNamespace.Get("http://www.w3.org/1999/xhtml");
+        Assert.Contains("http://www.w3.org/1999/xhtml", sitemap.Root.Attributes().Select(a => a.Value));
+
+        foreach (var url in sitemap.Root.Elements(sitemapNamespace + "url"))
+        {
+            var loc = (string)url.Element(sitemapNamespace + "loc");
+            var hreflangs = url.Elements(xhtmlNamespace + "link").Select(link => (string)link.Attribute("hreflang")).OrderBy(locale => locale).ToList();
+
+            if (loc.EndsWith("/index.html", StringComparison.OrdinalIgnoreCase))
+            {
+                Assert.Equal(["en", "ja"], hreflangs);
+                Assert.Contains(url.Elements(xhtmlNamespace + "link"), link => (string)link.Attribute("href") == "https://example.com/site/ja/index.html");
+            }
+            else
+            {
+                Assert.Equal("https://example.com/site/en/only-en.html", loc);
+                Assert.Empty(hreflangs);
+            }
+        }
 
         DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale, SitemapOptions sitemap)
         {

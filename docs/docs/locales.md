@@ -241,6 +241,11 @@ A page gets one alternate per locale that serves it, including its own. Pages th
 a single locale get none, and so does a site without a base URL or with fewer than two
 locales declared.
 
+The sitemap carries the same information: every URL of the `sitemap.xml` that exists in more
+than one locale gets `xhtml:link` elements with the `hreflang` of each locale that serves
+it, matching the alternates of the page, so the sitemap and the pages tell search engines
+the same translations.
+
 ## Redirect to the default locale
 
 Add a root `index.html` that redirects to the default locale:
