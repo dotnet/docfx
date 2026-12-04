@@ -485,7 +485,7 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     // TODO: use this method instead of directly accessing UidMap
     public void RegisterInternalXrefSpec(XRefSpec xrefSpec)
     {
-        AddSpec(XRefSpecMap, xrefSpec, xrefSpec.Monikers?.ToList());
+        AddSpec(XRefSpecMap, xrefSpec, null);
     }
 
     /// <summary>
@@ -518,7 +518,12 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
             throw new ArgumentException("Only relative href path is supported");
         }
 
-        xrefSpec.Monikers = monikers;
+        // The monikers the page covers — kept when the page covers none but its model
+        // declares them, as a model's own monikers metadata
+        if (monikers is { Count: > 0 })
+        {
+            xrefSpec.Monikers = monikers;
+        }
         map.AddOrUpdate(xrefSpec.Uid, xrefSpec, (_, old) => ResolveUidConflict(old, xrefSpec));
     }
 
