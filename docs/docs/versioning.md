@@ -169,6 +169,30 @@ export default {
 Entry URLs are resolved against the manifest URL, so entries can be site-absolute as above, or
 relative to the manifest.
 
+### Write the manifest from the groups
+
+The build can write the manifest for you: when two or more groups don't declare a `locale`
+and the site root serves no pages, a `versions.json` is written next to the output with
+one entry per group — the [label](../reference/docfx-json-reference.md#groups) of the
+group or its name, and the folder the group is built into:
+
+```json
+[
+  { "label": "main", "url": "./main/" },
+  { "label": "v1.0", "url": "./v1.0/" }
+]
+```
+
+Point the `versions` option at the site-root `versions.json`. The entry of a version
+served from the site root can't be derived from the groups — and neither can the
+`versions.json` of a [combined version and locale site](#combining-versions-and-locales) —
+so those are written by hand.
+
+A `versions.json` that the files of the build provide is never overwritten, and a build of
+a single version writes none, so the manifest of sites that run one build per version
+keeps working — write the entries such a build can't derive by hand, and the build leaves
+the file alone.
+
 ### Selecting a version
 
 - The version of the current page is detected from the URL: the entry whose `url` is the

@@ -29,6 +29,15 @@ internal class GroupConfig
     public string Locale { get; set; }
 
     /// <summary>
+    /// The label of the group, shown for it in the version or locale selector: the label of
+    /// the entry the build generates for the group. Without it, the label is the locale of
+    /// the group, or its name.
+    /// </summary>
+    [JsonProperty("label")]
+    [JsonPropertyName("label")]
+    public string Label { get; set; }
+
+    /// <summary>
     /// Marks the default group: the page list of every other group is compared against it,
     /// and pages missing from a group are suggested while building.
     /// </summary>
