@@ -211,6 +211,7 @@ internal static class DocumentBuilderWrapper
                 {
                     p.GroupInfo.Destination = gi.Destination;
                     p.GroupInfo.Locale = gi.Locale;
+                    p.GroupInfo.Label = gi.Label;
                     p.GroupInfo.Default = gi.Default;
                     p.GroupInfo.Metadata = gi.Metadata;
                     if (!string.IsNullOrEmpty(gi.Destination))

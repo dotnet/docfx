@@ -16,6 +16,11 @@ public class GroupInfo
     public string Locale { get; set; }
 
     /// <summary>
+    /// The label of the group, shown for it in the version or locale selector.
+    /// </summary>
+    public string Label { get; set; }
+
+    /// <summary>
     /// Whether this group is the default group: the page list of every other group is
     /// compared against it, and pages missing from a group are suggested while building.
     /// </summary>

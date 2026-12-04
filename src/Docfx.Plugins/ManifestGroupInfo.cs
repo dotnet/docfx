@@ -24,6 +24,13 @@ public class ManifestGroupInfo
     public string Locale { get; set; }
 
     /// <summary>
+    /// The label of the group, shown for it in the version or locale selector.
+    /// </summary>
+    [JsonProperty("label")]
+    [JsonPropertyName("label")]
+    public string Label { get; set; }
+
+    /// <summary>
     /// Whether this group is the default group, the one a reader lands on when their
     /// language doesn't match any locale of the site.
     /// </summary>
@@ -52,6 +59,7 @@ public class ManifestGroupInfo
         Name = groupInfo.Name;
         Destination = groupInfo.Destination;
         Locale = groupInfo.Locale;
+        Label = groupInfo.Label;
         Default = groupInfo.Default;
         Metadata = groupInfo.Metadata;
     }
