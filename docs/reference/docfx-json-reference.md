@@ -270,6 +270,16 @@ suggested with the `MissingPages` code. See
 [report missing pages](../docs/versioning.md#report-missing-pages) and
 [report missing translations](../docs/locales.md#report-missing-translations).
 
+The `locale` of a group is the language tag of the pages it builds, e.g. `"en"` or `"zh-CN"`.
+It is recorded in the `groups` section of `manifest.json` and is the source of the locale of
+a version or locale site for everything that needs one.
+
+```json
+"groups": {
+  "ja": { "dest": "ja", "locale": "ja" }
+}
+```
+
 See [multiple versions and languages](../docs/versioning.md) for more information.
 
 ### `monikerDefinition`
