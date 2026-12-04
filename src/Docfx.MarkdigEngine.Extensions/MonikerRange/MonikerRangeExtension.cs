@@ -10,21 +10,23 @@ namespace Docfx.MarkdigEngine.Extensions;
 public class MonikerRangeExtension : IMarkdownExtension
 {
     private readonly MarkdownContext _context;
+    private readonly MonikerDefinition _monikerDefinition;
 
-    public MonikerRangeExtension(MarkdownContext context)
+    public MonikerRangeExtension(MarkdownContext context, MonikerDefinition monikerDefinition = null)
     {
         _context = context;
+        _monikerDefinition = monikerDefinition;
     }
 
     public void Setup(MarkdownPipelineBuilder pipeline)
     {
         if (pipeline.BlockParsers.Contains<CustomContainerParser>())
         {
-            pipeline.BlockParsers.InsertBefore<CustomContainerParser>(new MonikerRangeParser(_context));
+            pipeline.BlockParsers.InsertBefore<CustomContainerParser>(new MonikerRangeParser(_context, _monikerDefinition));
         }
         else
         {
-            pipeline.BlockParsers.AddIfNotAlready(new MonikerRangeParser(_context));
+            pipeline.BlockParsers.AddIfNotAlready(new MonikerRangeParser(_context, _monikerDefinition));
         }
     }
 
