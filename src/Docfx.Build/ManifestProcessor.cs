@@ -52,7 +52,7 @@ internal class ManifestProcessor
         // of the monikers of the files it merged
         foreach (var spec in _context.AllXRefSpecs())
         {
-            if (_context.FileMonikers.TryGetValue(spec.Href, out var monikers))
+            if (_context.FileMonikers.TryGetValue(spec.Href, out var monikers) && monikers is { Count: > 0 })
             {
                 spec.Monikers = monikers;
             }
