@@ -133,6 +133,7 @@ internal static class DocumentBuilderWrapper
             ConfigureMarkdig = options.ConfigureMarkdig,
             Metadata = GetGlobalMetadata(config),
             FileMetadata = GetFileMetadata(baseDirectory, config),
+            MonikerDefinition = config.MonikerDefinition?.Load(baseDirectory),
         };
 
         if (config.PostProcessors != null)
@@ -209,6 +210,7 @@ internal static class DocumentBuilderWrapper
                 if (config.Groups != null && config.Groups.TryGetValue(pair.Key, out GroupConfig gi))
                 {
                     p.GroupInfo.Destination = gi.Destination;
+                    p.GroupInfo.Default = gi.Default;
                     p.GroupInfo.Metadata = gi.Metadata;
                     if (!string.IsNullOrEmpty(gi.Destination))
                     {
@@ -230,6 +232,14 @@ internal static class DocumentBuilderWrapper
                 GlobUtility.ExpandFileMapping(baseDirectory, pair.Value.GetFileMapping(FileMappingType.Resource)));
             p.VersionName = pair.Key;
             p.RootTocPath = pair.Value.RootTocPath;
+            // The source folders of the fallback mappings of the group, for the report of the
+            // pages that are served untranslated from the default locale
+            p.FallbackSourceFolders =
+            [
+                .. (pair.Value.GetFileMapping(FileMappingType.Content)?.Items ?? [])
+                    .Where(item => item.Fallback == true && !string.IsNullOrEmpty(item.Src))
+                    .Select(item => Path.GetFullPath(Path.Combine(baseDirectory, item.Src))),
+            ];
             result.Add(p);
         }
 

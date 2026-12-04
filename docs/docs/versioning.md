@@ -8,8 +8,9 @@ locales, with selectors in the navbar that behave like the ones on
   or `/repo/en/`, `/repo/ja/`, using [content groups](#build-each-version-into-its-own-folder).
 - The [version selector](#configure-the-version-selector) and the
   [locale selector](locales.md#configure-the-locale-selector) let readers switch between them,
-  landing on the same page when it exists in the selected version or locale, and on the
-  selected target's home page otherwise.
+  landing on the same page when it exists in the selected version or locale, on the same page
+  of the default locale when a translation is missing, and on the nearest page of the
+  selected target otherwise.
 - [Moniker sections](#write-version-specific-content-with-monikers) mark version-specific
   content within a page.
 - [Moniker sections](#write-version-specific-content-with-monikers) mark version-specific
@@ -42,9 +43,11 @@ var widget = new WidgetBuilder(name).Build();
 
 Each moniker section is rendered as a `<div class="monikerRange" data-moniker="...">` element,
 where `data-moniker` contains a space-separated list of moniker names, for example a range of
-`v2.0 || v3.0` is normalized to `data-moniker="v2.0 v3.0"`. When a page contains moniker
-sections, a [moniker selector](#selecting-a-moniker) in the navbar lets readers pick a moniker
-directly. When the current version of the [version selector](#configure-the-version-selector)
+`v2.0 || v3.0` is normalized to `data-moniker="v2.0 v3.0"`, and a range with operators such as
+`>= net-8.0` is evaluated to the monikers it covers when a
+[moniker definition](markdown.md#evaluate-moniker-ranges) is declared. When a page contains
+moniker sections, a [moniker selector](#selecting-a-moniker) in the navbar lets readers pick a
+moniker directly. When the current version of the [version selector](#configure-the-version-selector)
 declares the monikers it covers, moniker sections that don't apply to it are hidden by default.
 Custom templates and scripts can also use this attribute to show or hide version-specific
 content.
@@ -92,6 +95,39 @@ the [PowerShell documentation](https://github.com/MicrosoftDocs/PowerShell-Docs/
 
 Group metadata is also recorded in the `groups` section of `manifest.json`, and each group's
 `xrefmap` is exported as `<group-name>.xrefmap.yml`.
+
+### Report missing pages
+
+Every build writes the list of the pages it generated next to them, as a `pages.json` file in
+the output folder of each group and of the site root. The [version selector](#configure-the-version-selector)
+reads these page lists to know which page exists in which version, instead of requesting each
+page.
+
+Mark the default group with `"default": true` to have the build compare the pages of the other
+groups against it, and report the pages missing from a version as a build suggestion with the
+code `MissingPages`:
+
+```json
+{
+  "build": {
+    "groups": {
+      "main": { "dest": "main" },
+      "v1.0": { "dest": "v1.0" }
+    }
+  }
+}
+```
+
+The comparison covers the groups of one build. It uses the pages written to each output
+folder, so groups that share an output folder are compared as one documentation set.
+Builds that run separately per version each write the page lists of their own groups, so
+the lists of all builds combine, but a build can't report the pages of the versions it
+doesn't build.
+
+When a version maps the folder of another version into its own output, mark that mapping
+with `"fallback": true`: the build then reports the pages that are served from the other
+version's folder with the `UntranslatedPages` code, in the same way as
+[locales](locales.md#report-pages-served-untranslated).
 
 > [!NOTE]
 > Cross references do not resolve across groups. To resolve xrefs between versions, use
@@ -141,8 +177,11 @@ relative to the manifest.
   a subfolder then belong to that subfolder's version, and all other pages belong to the
   version at the root. The current version is marked in the selector.
 - Selecting a version opens the same page under the selected version's URL when it exists, and
-  the selected version's home page otherwise. The query string and the fragment of the current
-  URL are preserved.
+  the nearest page of that version — the index page of the closest ancestor folder — otherwise,
+  falling back to the selected version's home page. The query string and the fragment of the
+  current URL are preserved. The selector knows which page exists in which version from the
+  `pages.json` file each build writes next to the pages of a version; versions built by
+  another tool that doesn't write one are probed with a page request instead.
 - An entry can declare the monikers it covers with the optional `moniker` field, e.g.
   `"moniker": "v1.0 v1.1"`. [Moniker sections](#write-version-specific-content-with-monikers)
   of the page that don't apply to the selected version are hidden; sections without monikers
@@ -222,7 +261,8 @@ the other: when a reader of `/repo/v2.0/en/getting-started.html` switches the lo
 日本語, the selector opens `/repo/v2.0/ja/getting-started.html` — the entry that shares the
 most of the current URL is used, keeping the version. Switching the version on
 `/repo/v2.0/ja/getting-started.html` opens `/repo/main/ja/getting-started.html`, keeping the
-locale. The same page-or-home fallback applies when the page does not exist in the target.
+locale. The same fallback applies when the page does not exist in the target: the same page
+of the default locale for a missing translation, the nearest page of the target otherwise.
 
 Moniker sections keep working on every version and locale page, and the
 [moniker selector](#selecting-a-moniker) can be used alongside the version and locale

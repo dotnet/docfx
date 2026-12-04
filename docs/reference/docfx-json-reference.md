@@ -264,7 +264,46 @@ All files of the same content [group](#group) are built together, into the outpu
 by `dest`. Any other key of a group, such as `moniker_range`, is applied as metadata to every file
 built in that group, overriding global metadata and being overridden by file metadata.
 
+A group can be marked as the default one with `"default": true`: the pages of the other groups
+are compared against it while building, and the pages missing from a version or locale are
+suggested with the `MissingPages` code. See
+[report missing pages](../docs/versioning.md#report-missing-pages) and
+[report missing translations](../docs/locales.md#report-missing-translations).
+
 See [multiple versions and languages](../docs/versioning.md) for more information.
+
+### `monikerDefinition`
+
+Defines the monikers a documentation set covers, either the path of a JSON moniker definition
+file or the definition inline. [`::: moniker range="..."`](../docs/markdown.md#evaluate-moniker-ranges)
+zones are evaluated against it at build time, so operators like `>=` resolve to the monikers
+they cover:
+
+```json
+{
+  "build": {
+    "monikerDefinition": "monikers.json"
+  }
+}
+```
+
+```json
+{
+  "build": {
+    "monikerDefinition": {
+      "monikers": [
+        { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+        { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+      ]
+    }
+  }
+}
+```
+
+Each moniker has a unique `moniker_name`, and the `product_name` it belongs to with its
+`order`: moniker ranges compare the monikers of the same product, by the order of their
+`order` values (default 0), and monikers of the same order keep the order of the list. A
+definition file holds either the same object or the moniker list directly.
 
 ### `sitemap`
 
@@ -572,6 +611,14 @@ The folder name for the generated files.
 Assigns the files to a group, files of the same group are built together. The output folder and
 metadata of each group is defined in [`groups`](#groups). See
 [multiple versions and languages](../docs/versioning.md) for more information.
+
+### `fallback`
+
+Marks the mapping as the fallback of a version or locale: its files are the pages of another
+folder, mapped into the output of the group next to the group's own files. The build resolves
+[links between the folders](../docs/links-and-cross-references.md#links-to-mapped-resources)
+and reports the pages that are served untranslated with the `UntranslatedPages` code, see
+[locales](../docs/locales.md#report-pages-served-untranslated).
 
 ### `rootTocPath`
 
