@@ -133,6 +133,7 @@ internal static class DocumentBuilderWrapper
             ConfigureMarkdig = options.ConfigureMarkdig,
             Metadata = GetGlobalMetadata(config),
             FileMetadata = GetFileMetadata(baseDirectory, config),
+            MonikerDefinition = config.MonikerDefinition?.Load(baseDirectory),
         };
 
         if (config.PostProcessors != null)
@@ -209,6 +210,7 @@ internal static class DocumentBuilderWrapper
                 if (config.Groups != null && config.Groups.TryGetValue(pair.Key, out GroupConfig gi))
                 {
                     p.GroupInfo.Destination = gi.Destination;
+                    p.GroupInfo.Default = gi.Default;
                     p.GroupInfo.Metadata = gi.Metadata;
                     if (!string.IsNullOrEmpty(gi.Destination))
                     {
