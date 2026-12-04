@@ -85,7 +85,11 @@ without a `monikerRange` entry.
 
 The merged page carries the title and the metadata of the first of its files in the order
 of the build, and its manifest entry and `xrefmap` references are the ones of that file:
-the links, TOC entries and uids of every merged file resolve to the one page.
+the links, TOC entries and uids of every merged file resolve to the one page. The versions
+can define the same uid — it belongs to the merged page and covers the union of their
+monikers, in the `monikers` of its `xrefmap` entry — while the same uid defined by
+versioned pages at different paths is an error, as [the moniker
+guide](markdown.md#evaluate-moniker-ranges) describes.
 
 ## Build each version into its own folder
 

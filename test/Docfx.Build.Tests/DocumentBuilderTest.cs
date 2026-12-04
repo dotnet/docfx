@@ -1755,6 +1755,152 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildCarriesTheVersionsOfAUidMergedAtOnePath()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // The versions of a page, routed to one path, define the same uid: the uid
+            // belongs to the merged page, covers the union of their monikers, and a
+            // reference to it opens the page
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("v1/a.md", """
+                ---
+                uid: A
+                title: The page
+                ---
+                For net-7.0.
+                """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v2/a.md", """
+                ---
+                uid: A
+                title: The page
+                ---
+                For net-8.0 and later.
+                """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("plain.md", """
+                # A page that references the uid
+
+                [The page](xref:A).
+                """, _inputFolder)], _inputFolder, ".");
+
+            var definition = new MonikerDefinition
+            {
+                Monikers =
+                [
+                    new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                    new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                    new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+                ],
+            };
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+
+            var parameters = new List<DocumentBuildParameters>
+            {
+                new()
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = settings,
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    MonikerDefinition = definition,
+                    MonikerRange =
+                    [
+                        new("**/v1/**", "net-7.0"),
+                        new("**/v2/**", ">= net-8.0"),
+                    ],
+                    Routes =
+                    [
+                        new($"{_inputFolder}/v1/", "docs/"),
+                        new($"{_inputFolder}/v2/", "docs/"),
+                    ],
+                },
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The uid resolves to the merged page
+            var plain = File.ReadAllText(Path.Combine(_outputFolder, "plain.html"));
+            Assert.Contains("""<a class="xref" href="docs/a.html">""", plain);
+
+            // The uid covers the union of the monikers of the page's versions, and no
+            // duplicate is reported: the versions are one uid
+            var map = File.ReadAllText(Path.Combine(_outputFolder, "xrefmap.yml"));
+            Assert.Contains("docs/a.html", map);
+            Assert.Contains("monikers:", map);
+            Assert.Contains("net-7.0", map);
+            Assert.Contains("net-9.0", map);
+            Assert.DoesNotContain(Listener.Items, i => i.Code == WarningCodes.Build.DuplicateUids);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestBuildErrorsOnAUidDefinedByVersionPagesAtDifferentPaths()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // The versions of a page stay at their own paths and define the same uid: a
+        // reference to the uid couldn't tell which page to open — an error, unless the
+        // pages publish at one path and merge, or build in different groups
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [CreateFile("v1/a.md", """
+            ---
+            uid: A
+            title: One page
+            ---
+            For net-7.0.
+            """, _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("v2/a.md", """
+            ---
+            uid: A
+            title: Another page
+            ---
+            For net-8.0 and later.
+            """, _inputFolder)], _inputFolder, ".");
+
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+            ],
+        };
+
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder),
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                MonikerDefinition = definition,
+                MonikerRange =
+                [
+                    new("**/v1/**", "net-7.0"),
+                    new("**/v2/**", ">= net-8.0"),
+                ],
+            },
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        var exception = Assert.Throws<DocumentException>(
+            () => builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken));
+        Assert.Contains("Uid(A)", exception.Message);
+        Assert.Contains("different paths", exception.Message);
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");

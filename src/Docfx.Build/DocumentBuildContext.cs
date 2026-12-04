@@ -117,6 +117,42 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         return FileGroups.TryGetValue(normalized, out var fileGroup) ? fileGroup : null;
     }
 
+    /// <summary>
+    /// The monikers a page covers: the ones the <c>monikerRange</c> map assigns its file by
+    /// its path, unioned with the ones its moniker zones evaluate to, in the order they
+    /// first appear. Null when the page covers none.
+    /// </summary>
+    internal List<string> ComputeFileMonikers(string localPathFromRoot, object content)
+    {
+        if (MonikerDefinition == null)
+        {
+            return null;
+        }
+
+        List<string> monikers = null;
+        if (MonikerRangeMap?.GetMonikers(localPathFromRoot) is { Count: > 0 } fileMonikers)
+        {
+            monikers = fileMonikers;
+        }
+
+        if (content is IDictionary<string, object> model
+            && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var conceptual)
+            && conceptual is string html
+            && MonikerZones.GetMonikers(html) is { Count: > 0 } zones)
+        {
+            monikers ??= [];
+            foreach (var name in zones)
+            {
+                if (!monikers.Contains(name))
+                {
+                    monikers.Add(name);
+                }
+            }
+        }
+
+        return monikers;
+    }
+
     #region Constructors that used by test code.
 
     internal DocumentBuildContext(string buildOutputFolder)
@@ -449,6 +485,28 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     // TODO: use this method instead of directly accessing UidMap
     public void RegisterInternalXrefSpec(XRefSpec xrefSpec)
     {
+        AddSpec(XRefSpecMap, xrefSpec, xrefSpec.Monikers?.ToList());
+    }
+
+    /// <summary>
+    /// Registers the uid a page of the group defines, in the uid map of its group: the
+    /// uids of a one-round build stay apart per group, so the same uid can be defined in
+    /// several of them. The uid carries the monikers the page covers — the versions it
+    /// applies to.
+    /// </summary>
+    internal void RegisterXrefSpec(XRefSpec xrefSpec, string group, List<string> monikers)
+    {
+        if (XRefSpecMapsByGroup == null)
+        {
+            AddSpec(XRefSpecMap, xrefSpec, monikers);
+            return;
+        }
+
+        AddSpec(XRefSpecMapsByGroup[group ?? string.Empty], xrefSpec, monikers);
+    }
+
+    private void AddSpec(ConcurrentDictionary<string, XRefSpec> map, XRefSpec xrefSpec, List<string> monikers)
+    {
         ArgumentNullException.ThrowIfNull(xrefSpec);
 
         if (string.IsNullOrEmpty(xrefSpec.Href))
@@ -459,40 +517,42 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         {
             throw new ArgumentException("Only relative href path is supported");
         }
-        XRefSpecMap.AddOrUpdate(
-            xrefSpec.Uid,
-            xrefSpec,
-            (_, old) =>
-            {
-                Logger.LogWarning($"Uid({xrefSpec.Uid}) has already been defined in {((RelativePath)old.Href).RemoveWorkingFolder()}.",
-                    code: WarningCodes.Build.DuplicateUids);
-                return FilePathComparer.OSPlatformSensitiveStringComparer.Compare(old.Href, xrefSpec.Href) > 0 ? xrefSpec : old;
-            });
+
+        xrefSpec.Monikers = monikers;
+        map.AddOrUpdate(xrefSpec.Uid, xrefSpec, (_, old) => ResolveUidConflict(old, xrefSpec));
     }
 
     /// <summary>
-    /// Registers the uid a page of the group defines, in the uid map of its group: the
-    /// uids of a one-round build stay apart per group, so the same uid can be defined in
-    /// several of them.
+    /// Resolves two pages defining the same uid:
+    /// <list type="bullet">
+    /// <item>the pages publish at one path: they are versions of one uid, and the page —
+    /// the one the routes merge — covers the union of their monikers. The first of them
+    /// stays, its uid follows the page.</item>
+    /// <item>the pages cover monikers and publish at different paths: a reference to the
+    /// uid couldn't tell which page to open, for the versions they share and the ones
+    /// they don't — an error.</item>
+    /// <item>otherwise the duplicate is reported, and the page with the smaller href
+    /// stays, as it always was.</item>
+    /// </list>
     /// </summary>
-    internal void RegisterXrefSpec(XRefSpec xrefSpec, string group)
+    private XRefSpec ResolveUidConflict(XRefSpec old, XRefSpec added)
     {
-        if (XRefSpecMapsByGroup == null)
+        if (FileMap.TryGetValue(old.Href, out var oldOutput)
+            && FileMap.TryGetValue(added.Href, out var addedOutput)
+            && FilePathComparer.OSPlatformSensitiveStringComparer.Equals(oldOutput, addedOutput))
         {
-            RegisterInternalXrefSpec(xrefSpec);
-            return;
+            return FilePathComparer.OSPlatformSensitiveStringComparer.Compare(old.Href, added.Href) > 0 ? added : old;
         }
 
-        var map = XRefSpecMapsByGroup[group ?? string.Empty];
-        map.AddOrUpdate(
-            xrefSpec.Uid,
-            xrefSpec,
-            (_, old) =>
-            {
-                Logger.LogWarning($"Uid({xrefSpec.Uid}) has already been defined in {((RelativePath)old.Href).RemoveWorkingFolder()}.",
-                    code: WarningCodes.Build.DuplicateUids);
-                return FilePathComparer.OSPlatformSensitiveStringComparer.Compare(old.Href, xrefSpec.Href) > 0 ? xrefSpec : old;
-            });
+        if (old.Monikers is { Count: > 0 } && added.Monikers is { Count: > 0 })
+        {
+            throw new DocumentException(
+                $"Uid({old.Uid}) is defined by \"{((RelativePath)old.Href).RemoveWorkingFolder()}\" and \"{((RelativePath)added.Href).RemoveWorkingFolder()}\", which cover versions at different paths: a reference to the uid couldn't tell which page to open. Publish the pages at one path so they merge, or build them in different groups.");
+        }
+
+        Logger.LogWarning($"Uid({old.Uid}) has already been defined in {((RelativePath)old.Href).RemoveWorkingFolder()}.",
+            code: WarningCodes.Build.DuplicateUids);
+        return FilePathComparer.OSPlatformSensitiveStringComparer.Compare(old.Href, added.Href) > 0 ? added : old;
     }
 
     public void RegisterInternalXrefSpecBookmark(string uid, string bookmark)
