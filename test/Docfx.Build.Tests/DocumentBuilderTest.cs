@@ -1422,6 +1422,62 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildRoutesTheOutputPathsOfFilesBySourceFolder()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // A page links its siblings under the routed folder: the links must follow the
+        // routing, and a page no route matches stays where it is
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [CreateFile("v1/a.md", """
+            # A routed page
+
+            [B](b.md) and [C](sub/c.md).
+            """, _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("v1/b.md", "# B", _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("v1/sub/c.md", "# C", _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("plain.md", "# A page no route matches", _inputFolder)], _inputFolder, ".");
+
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = settings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                Routes = [new($"{_inputFolder}/v1/", "docs/")],
+            },
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The routed pages are written under the destination folder, at the path they have
+        // below the source one, and the page out of the route stays at its own path
+        Assert.True(File.Exists(Path.Combine(_outputFolder, "docs", "a.html")), "docs/a.html is missing");
+        Assert.True(File.Exists(Path.Combine(_outputFolder, "docs", "b.html")), "docs/b.html is missing");
+        Assert.True(File.Exists(Path.Combine(_outputFolder, "docs", "sub", "c.html")), "docs/sub/c.html is missing");
+        Assert.True(File.Exists(Path.Combine(_outputFolder, "plain.html")), "plain.html is missing");
+        Assert.False(Directory.Exists(Path.Combine(_outputFolder, "v1")), "v1/ is published unrouted");
+
+        // The links of a routed page resolve inside the routed tree
+        var html = File.ReadAllText(Path.Combine(_outputFolder, "docs", "a.html"));
+        Assert.Contains("""<a href="b.html">""", html);
+        Assert.Contains("""<a href="sub/c.html">""", html);
+
+        // The manifest records the routed output next to the source path
+        var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+        var entry = Assert.Single(manifest.Files, f => f.SourceRelativePath.Replace('\\', '/').EndsWith("v1/a.md"));
+        Assert.Equal("docs/a.html", entry.Output[".html"].RelativePath.ToNormalizedPath());
+        var unrouted = Assert.Single(manifest.Files, f => f.SourceRelativePath.Replace('\\', '/').EndsWith("plain.md"));
+        Assert.Equal("plain.html", unrouted.Output[".html"].RelativePath.ToNormalizedPath());
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
