@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
 using Docfx.Exceptions;
+using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
 
 namespace Docfx.Build.Engine;
@@ -131,6 +132,12 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     /// group. Null for the default group itself and for builds without one.
     /// </summary>
     public ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; }
+
+    /// <summary>
+    /// The definition of the monikers the documentation set covers. Null when no moniker
+    /// definition is configured.
+    /// </summary>
+    public MonikerDefinition MonikerDefinition { get; set; }
 
     public ConcurrentDictionary<string, HashSet<string>> TocMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
