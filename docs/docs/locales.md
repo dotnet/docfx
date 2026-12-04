@@ -314,6 +314,30 @@ Each locale is built from its own folder, so its `_lang` can be set with [file m
 
 Docfx renders the pages of a right-to-left language accordingly. See [right-to-left languages](template.md#right-to-left-languages).
 
+## Translate the UI strings
+
+The UI strings of the template — the labels of the navbar and the search, the outline
+heading, the strings of the pagination — follow the locale of each page: a page whose
+`_lang` is set takes its strings from a `token.<locale>.json` of the template, e.g. the
+pages of the `ja` locale from a `token.ja.json`, which overrides the strings it defines.
+The pages of the other locales, and the strings the file doesn't define, keep the strings
+of the `token.json`.
+
+Set the `_lang` of each locale [like above](#right-to-left-locales), and add the
+`token.<locale>.json` files next to the `token.json` of a
+[custom template](template.md#custom-template):
+
+```
+my-template
+├── token.json          # the strings of the build, English by default
+├── token.ja.json       # the strings of the ja locale
+└── token.fa.json       # the strings of the fa locale
+```
+
+Every locale of one build gets its own UI language this way — the strings of a `token.json`
+alone still translate the whole build, which is the right choice for a single-locale
+build. See [translate the strings of a template](template.md) for the `token.json` keys.
+
 ## See also
 
 - [Multiple versions](versioning.md)
