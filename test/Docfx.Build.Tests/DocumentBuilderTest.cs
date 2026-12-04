@@ -181,6 +181,59 @@ public class DocumentBuilderTest : TestBase
         AssertPageList(Path.Combine(_outputFolder, "pages.json"), ["index.html"]);
     }
 
+    [Fact]
+    public void TestBuildDoesNotSuggestPagesMissingFromGroupsThatShareAnOutputFolder()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+            // Two groups that share the output root, next to the default group in its own
+            // output folder: the pages of both root groups form one documentation set
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                CreateGroupParameters("en", ["index.md"], settings, destination: "en", @default: true),
+                CreateGroupParameters("conceptual", ["guide/index.md"], settings, destination: string.Empty),
+                CreateGroupParameters("additional", ["index.md"], settings, destination: string.Empty),
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The page list of the shared output folder holds the pages of both groups
+            AssertPageList(Path.Combine(_outputFolder, "pages.json"), ["index.html", "guide/index.html"]);
+
+            // No page of the default group is missing: the pages of the two groups of the
+            // output root are compared as one documentation set, and additional provides
+            // the index page that conceptual doesn't have
+            var items = Listener.Items.Where(i => i.Code == SuggestionCodes.Versioning.MissingPages).ToList();
+            Assert.Empty(items);
+        }
+        finally
+        {
+            CleanUp();
+        }
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string destination, bool @default = false)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = destination,
+                GroupInfo = new GroupInfo { Name = group, Destination = destination, Default = @default },
+            };
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");

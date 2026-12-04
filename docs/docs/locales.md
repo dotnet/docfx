@@ -139,8 +139,12 @@ build suggestion with the code `MissingPages`:
 }
 ```
 
-The comparison covers the locale groups of one build. Builds that run separately per locale
-combine their page lists, but a build can't report the pages of the locales it doesn't build.
+The comparison covers the locale groups of one build. It uses the pages written to each
+output folder, so locale groups that share an output folder — for example a locale that
+maps the folder of the default locale, see
+[links to mapped resources](links-and-cross-references.md#links-to-mapped-resources) — are
+compared as one documentation set. Builds that run separately per locale combine their page
+lists, but a build can't report the pages of the locales it doesn't build.
 
 ## Redirect to the default locale
 
