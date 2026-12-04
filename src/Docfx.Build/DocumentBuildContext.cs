@@ -526,47 +526,26 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     private static void AddFilesFromOtherFolders(Dictionary<string, FileAndType> sourceFiles)
     {
         var files = sourceFiles.Values.Where(f => f.Type != DocumentType.Overwrite).ToArray();
-        var mappings = files.Select(f => (Source: f.SourceDir, Destination: f.DestinationDir)).Distinct().ToArray();
-        if (mappings.Length <= 1)
+
+        // The source folders that each destination is mapped from
+        var sources = files
+            .GroupBy(f => (RelativePath)f.DestinationDir)
+            .ToDictionary(group => group.Key, group => group.Select(f => f.SourceDir).Distinct().ToArray());
+        if (sources.Values.All(folders => folders.Length <= 1))
         {
             return;
         }
 
         foreach (var file in files)
         {
-            // The output path of the file, calculated as in LinkPhaseHandler
-            var output = (RelativePath)file.DestinationDir + ((RelativePath)file.File - (RelativePath)file.SourceDir);
-            foreach (var (source, destination) in mappings)
+            // The path of the file from its source folder is also its path from the destination
+            var pathFromDestination = (RelativePath)file.File - (RelativePath)file.SourceDir;
+            foreach (var source in sources[(RelativePath)file.DestinationDir])
             {
-                if (source == file.SourceDir && destination == file.DestinationDir)
+                if (source != file.SourceDir)
                 {
-                    continue;
+                    sourceFiles.TryAdd(((RelativePath)source + pathFromDestination).GetPathFromWorkingFolder(), file);
                 }
-
-                var path = GetPathIn(output, source, destination);
-                if (path != null)
-                {
-                    sourceFiles.TryAdd(path, file);
-                }
-            }
-        }
-
-        static string GetPathIn(RelativePath output, string source, string destination)
-        {
-            try
-            {
-                // The output file relative to the destination folder of the other mapping
-                var relative = output - (RelativePath)destination;
-                if (relative.ParentDirectoryCount > 0)
-                {
-                    return null;
-                }
-                return ((RelativePath)source + relative).GetPathFromWorkingFolder();
-            }
-            catch (NotSupportedException)
-            {
-                // The destination folder of the other mapping is above the output file
-                return null;
             }
         }
     }
