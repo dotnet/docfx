@@ -92,6 +92,10 @@ class TocDocumentProcessor : DisposableDocumentProcessor
         // Have to register TocMap after uid is resolved
         RegisterTocMapToContext(toc, model, context);
 
+        // The monikers of the page the entry links to, from its original href: the hrefs
+        // are resolved below
+        var ownMonikers = GetPageMonikers(toc, context);
+
         toc.Homepage = ResolveHref(toc.Homepage, toc.OriginalHomepage, model, context, nameof(toc.Homepage));
         toc.OriginalHomepage = null;
         toc.Href = ResolveHref(toc.Href, toc.OriginalHref, model, context, nameof(toc.Href));
@@ -102,15 +106,52 @@ class TocDocumentProcessor : DisposableDocumentProcessor
         toc.OriginalTopicHref = null;
 
         includedFrom = toc.IncludedFrom ?? includedFrom;
+        var monikers = ownMonikers;
         if (toc.Items is { Count: > 0 })
         {
             foreach (var item in toc.Items)
             {
                 UpdateTocItemHref(item, model, context, includedFrom);
+
+                // The entry applies to the monikers of its children as well
+                if (item.Monikers != null)
+                {
+                    monikers ??= [];
+                    foreach (var name in item.Monikers)
+                    {
+                        if (!monikers.Contains(name))
+                        {
+                            monikers.Add(name);
+                        }
+                    }
+                }
             }
         }
+        toc.Monikers = monikers is { Count: > 0 } ? monikers : null;
 
         toc.IsHrefUpdated = true;
+    }
+
+    /// <summary>
+    /// The monikers of the page an entry links to, the topic page of a container entry or
+    /// the page of a leaf entry, or the monikers the entry itself declares. Null when it
+    /// links to no page of the build, or the page covers no moniker.
+    /// </summary>
+    private static List<string> GetPageMonikers(TocItemViewModel toc, IDocumentBuildContext context)
+    {
+        // The monikers the entry declares win over the ones of its page
+        if (toc.Monikers is { Count: > 0 })
+        {
+            return toc.Monikers;
+        }
+
+        var href = toc.TopicHref ?? toc.Href;
+        if (string.IsNullOrEmpty(href) || !Utility.IsSupportedRelativeHref(href))
+        {
+            return null;
+        }
+
+        return context.GetFileMonikers(HttpUtility.UrlDecode(UriUtility.GetPath(href)))?.ToList();
     }
 
     private static void ResolveUid(TocItemViewModel item, FileModel model, IDocumentBuildContext context, string includedFrom)
