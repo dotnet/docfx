@@ -24,10 +24,11 @@ public interface IDocumentBuildContext
 
     /// <summary>
     /// Get the monikers the page covers, from the moniker zones of its content, evaluated
-    /// against the moniker definition of the build
+    /// against the moniker definition of the build: null when the page has no zones, and an
+    /// empty list when it has zones but every one of them is dropped
     /// </summary>
     /// <param name="key">The file key of current file</param>
-    /// <returns>The monikers the page covers, or null when it covers none</returns>
+    /// <returns>The monikers the page covers, or null when it has no zones</returns>
     IReadOnlyList<string> GetFileMonikers(string key);
 
     // string GetXrefName(string key);

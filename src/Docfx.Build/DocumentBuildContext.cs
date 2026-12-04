@@ -311,7 +311,9 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
 
     /// <summary>
     /// The monikers the page covers, from the moniker zones of its content, evaluated
-    /// against the moniker definition of the build.
+    /// against the moniker definition of the build: null when the page has no zones, and
+    /// an empty list when it has zones but every one of them is dropped — the page covers
+    /// no moniker and shows only its content outside the zones.
     /// </summary>
     public IReadOnlyList<string> GetFileMonikers(string key)
     {
