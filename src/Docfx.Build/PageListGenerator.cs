@@ -1,0 +1,210 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using Docfx.Common;
+using Docfx.Plugins;
+
+namespace Docfx.Build.Engine;
+
+/// <summary>
+/// Writes the page list of every version and locale site of a build, and reports the pages
+/// missing from a version or locale. Both work on the pages of the groups of one build:
+/// builds that run separately per version or locale each write the page lists of their own
+/// groups, next to the pages of those groups, so the lists of all builds combine.
+/// </summary>
+static class PageListGenerator
+{
+    private const string PageListFileName = "pages.json";
+    private const string HtmlExtension = ".html";
+    private const int MaxPagesInMessage = 5;
+
+    /// <summary>
+    /// Writes <c>pages.json</c> next to the pages of every group, and suggests the pages of
+    /// the default group that are missing from the other groups. The page list of a group
+    /// holds the <c>.html</c> pages of the group relative to its own output folder.
+    /// </summary>
+    public static void Generate(IList<DocumentBuildParameters> parameters, Manifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(manifest);
+
+        var destinations = GetGroupDestinations(manifest);
+        var pagesByGroup = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var file in manifest.Files)
+        {
+            var group = file.Group ?? string.Empty;
+            if (!destinations.TryGetValue(group, out var destination))
+            {
+                continue;
+            }
+
+            foreach (var output in file.Output.Values)
+            {
+                var relativePath = output?.RelativePath?.Replace('\\', '/');
+                if (string.IsNullOrEmpty(relativePath) || !relativePath.EndsWith(HtmlExtension, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // A page of the group, relative to the group's own output folder
+                var page = destination.Length == 0 || (relativePath.Length > destination.Length + 1 && relativePath.StartsWith(destination + "/", StringComparison.OrdinalIgnoreCase))
+                    ? relativePath[(destination.Length == 0 ? 0 : destination.Length + 1)..]
+                    : null;
+                if (page != null)
+                {
+                    if (!pagesByGroup.TryGetValue(group, out var groupPages))
+                    {
+                        groupPages = pagesByGroup[group] = [];
+                    }
+                    groupPages.Add(page);
+                }
+            }
+        }
+
+        WritePageLists(destinations, pagesByGroup);
+        SuggestMissingPages(parameters, pagesByGroup);
+    }
+
+    /// <summary>
+    /// The output folder of every group of the build, relative to the output folder of the
+    /// build and with `/` separators. The files of the group are written below that folder.
+    /// </summary>
+    private static Dictionary<string, string> GetGroupDestinations(Manifest manifest)
+    {
+        var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            // The files of the build that belong to no group are written to the output root
+            [string.Empty] = string.Empty,
+        };
+
+        foreach (var group in manifest.Groups ?? [])
+        {
+            if (group?.Name != null)
+            {
+                result[group.Name] = (group.Destination ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+            }
+        }
+
+        return result;
+    }
+
+    private static void WritePageLists(Dictionary<string, string> destinations, Dictionary<string, HashSet<string>> pagesByGroup)
+    {
+        // The pages of each output folder: the pages of the groups built into it, relative
+        // to that folder. Groups that share an output folder share their page list.
+        var pagesByDestination = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (group, pages) in pagesByGroup)
+        {
+            var destination = destinations[group];
+            pagesByDestination.TryAdd(destination, new(StringComparer.OrdinalIgnoreCase));
+            pagesByDestination[destination].UnionWith(pages);
+        }
+
+        var pageListFolders = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase)
+        {
+            // The files that belong to no group are written to the output root
+            [string.Empty] = new(pagesByDestination.GetValueOrDefault(string.Empty) ?? [], StringComparer.OrdinalIgnoreCase),
+        };
+        foreach (var (destination, pages) in pagesByDestination)
+        {
+            AddPages(destination, prefix: string.Empty, pages);
+
+            // A selector entry can point at a folder that holds several groups, e.g. the
+            // version folder of a combined version and locale site: such a folder gets the
+            // union of the pages of the groups below it, relative to the folder. The
+            // output root is never written as such a folder, so that a build of the files
+            // of the site root keeps the page list another build wrote there.
+            for (var folder = destination; folder != string.Empty;)
+            {
+                var slash = folder.LastIndexOf('/');
+                var parent = slash < 0 ? string.Empty : folder[..slash];
+                if (parent == string.Empty)
+                {
+                    break;
+                }
+                AddPages(parent, folder[(slash + 1)..] + "/", pages);
+                folder = parent;
+            }
+        }
+
+        foreach (var (folder, pages) in pageListFolders)
+        {
+            if (pages.Count == 0)
+            {
+                continue;
+            }
+
+            var model = new PageListModel { Pages = [.. pages.Order(StringComparer.OrdinalIgnoreCase)] };
+            JsonUtility.Serialize(folder.Length == 0 ? PageListFileName : $"{folder}/{PageListFileName}", model, indented: true);
+            Logger.LogVerbose($"Page list of {(folder.Length == 0 ? "." : folder)} is written to {PageListFileName} ({model.Pages.Count} pages).");
+        }
+
+        void AddPages(string folder, string prefix, HashSet<string> pages)
+        {
+            if (!pageListFolders.TryGetValue(folder, out var folderPages))
+            {
+                folderPages = pageListFolders[folder] = new(StringComparer.OrdinalIgnoreCase);
+            }
+            foreach (var page in pages)
+            {
+                folderPages.Add(prefix + page);
+            }
+        }
+    }
+
+    private static void SuggestMissingPages(IList<DocumentBuildParameters> parameters, Dictionary<string, HashSet<string>> pagesByGroup)
+    {
+        var defaultGroups = parameters
+            .Where(p => p.GroupInfo?.Default == true && !string.IsNullOrEmpty(p.GroupInfo?.Name))
+            .Select(p => p.GroupInfo.Name)
+            .ToList();
+
+        if (defaultGroups.Count == 0)
+        {
+            return;
+        }
+
+        if (defaultGroups.Count > 1)
+        {
+            Logger.LogWarning(
+                $"More than one group is marked as the default: {string.Join(", ", defaultGroups)}. Comparing the pages of the other groups with the first one: {defaultGroups[0]}.",
+                code: WarningCodes.Build.DuplicateDefaultGroups);
+        }
+
+        var defaultGroup = defaultGroups[0];
+        var defaultPages = pagesByGroup.GetValueOrDefault(defaultGroup) ?? [];
+
+        foreach (var (group, pages) in pagesByGroup)
+        {
+            if (string.Equals(group, defaultGroup, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var missing = defaultPages.Where(page => !pages.Contains(page)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+            if (missing.Count == 0)
+            {
+                continue;
+            }
+
+            Logger.LogSuggestion(
+                $"{Plural(missing.Count, "page", "pages")} of the default group '{defaultGroup}' {(missing.Count == 1 ? "is" : "are")} missing from {GroupDescription(group)}: {JoinPages(missing)}.",
+                code: SuggestionCodes.Versioning.MissingPages);
+        }
+    }
+
+    private static string GroupDescription(string group)
+    {
+        return string.IsNullOrEmpty(group) ? "the site root" : $"group '{group}'";
+    }
+
+    private static string JoinPages(IReadOnlyList<string> pages)
+    {
+        return pages.Count <= MaxPagesInMessage
+            ? string.Join(", ", pages)
+            : $"{string.Join(", ", pages.Take(MaxPagesInMessage))} and {pages.Count - MaxPagesInMessage} more";
+    }
+
+    private static string Plural(int count, string singular, string plural) => count == 1 ? singular : plural;
+}
