@@ -48,6 +48,16 @@ internal class ManifestProcessor
         // file map or transforms the models
         TopicDivergence.Merge(_manifestWithContext, _context);
 
+        // The monikers of a uid follow its page: a page the routes merge covers the union
+        // of the monikers of the files it merged
+        foreach (var spec in _context.AllXRefSpecs())
+        {
+            if (_context.FileMonikers.TryGetValue(spec.Href, out var monikers))
+            {
+                spec.Monikers = monikers;
+            }
+        }
+
         // Run getOptions from Template and feed options back to context
         // Template can feed back xref map, actually, the anchor # location can only be determined in template
         FeedOptions();
@@ -85,35 +95,19 @@ internal class ManifestProcessor
 
         foreach (var m in _manifestWithContext)
         {
-            List<string> monikers = null;
+            var monikers = _context.ComputeFileMonikers(m.Item.LocalPathFromRoot, m.Item.Content);
 
-            // The monikers the monikerRange map assigns the file of the page, by its path
-            if (_context.MonikerRangeMap?.GetMonikers(m.Item.LocalPathFromRoot) is { Count: > 0 } fileMonikers)
-            {
-                monikers = fileMonikers;
-            }
-
-            if (m.Item.Content is IDictionary<string, object> model
+            // A page whose zones are all dropped and whose file the map doesn't match
+            // covers no moniker: it is registered with an empty list, so that the TOC can
+            // tell it from a page without zones, which is registered not at all
+            if (monikers == null
+                && m.Item.Content is IDictionary<string, object> model
                 && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content)
-                && content is string html)
+                && content is string html
+                && MonikerZones.GetMonikers(html) is not { Count: > 0 }
+                && HasZonesInSource(m.FileModel))
             {
-                if (MonikerZones.GetMonikers(html) is { Count: > 0 } zones)
-                {
-                    monikers ??= [];
-                    foreach (var name in zones)
-                    {
-                        if (!monikers.Contains(name))
-                        {
-                            monikers.Add(name);
-                        }
-                    }
-                }
-                else if (monikers == null && HasZonesInSource(m.FileModel))
-                {
-                    // Every zone of the page is dropped: the page covers no moniker, its
-                    // remaining content is the one outside the zones
-                    monikers = [];
-                }
+                monikers = [];
             }
 
             if (monikers != null)

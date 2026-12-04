@@ -641,6 +641,13 @@ page and the TOC entry that links to it, and its severity can be changed with th
 [`rules`](../reference/docfx-json-reference.md#rules) option. A page whose file the
 `monikerRange` map covers is not reported, whatever its zones cover.
 
+The same uid can be defined in several versions of a page: when the versions [merge into
+one page](versioning.md#write-version-specific-content-with-monikers), the uid belongs to
+the page and covers the union of their monikers, and a reference to it opens the page. A
+uid defined by versioned pages at different paths is an error — a reference to it couldn't
+tell which page to open — and the `xrefmap.yml` of the build carries the `monikers` each
+uid covers, next to its `href`.
+
 ## Differences introduced by DFM syntax
 
 > [!Warning]
