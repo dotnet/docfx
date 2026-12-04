@@ -87,18 +87,12 @@ class SingleDocumentBuilder : IDisposable
             Xrefmap = ExportXRefMap(parameters, context),
             SourceBasePath = StringExtension.ToNormalizedPath(EnvironmentContext.BaseDirectory),
         };
-        manifest.Groups =
-                [
-                    new(parameters.GroupInfo)
-                    {
-                        XRefmap = (string)manifest.Xrefmap
-                    }
-                ];
+        manifest.Groups = GetManifestGroups(parameters, context);
 
         // The hrefs of the specs are the paths of the source files: the group that defines
         // them resolves them through its own file map, a group that is built after it
         // can't - give it the paths of the output files
-        foreach (var spec in context.XRefSpecMap.Values)
+        foreach (var spec in context.AllXRefSpecs())
         {
             if (spec.Href != null && context.FileMap.TryGetValue(spec.Href, out var file))
             {
@@ -106,7 +100,7 @@ class SingleDocumentBuilder : IDisposable
             }
         }
 
-        xrefSpecMap = context.XRefSpecMap;
+        xrefSpecMap = context.DefaultXRefSpecs();
         return manifest;
     }
 
@@ -171,15 +165,83 @@ class SingleDocumentBuilder : IDisposable
     /// <summary>
     /// Export xref map file.
     /// </summary>
-    private static string ExportXRefMap(DocumentBuildParameters parameters, DocumentBuildContext context)
+    private static object ExportXRefMap(DocumentBuildParameters parameters, DocumentBuildContext context)
     {
         Logger.LogVerbose("Exporting xref map...");
 
         context.CancellationToken.ThrowIfCancellationRequested();
 
+        // A one-round build exports the map of every group: the uids a group defines stay
+        // apart from the ones of the other groups, and its map carries the name of the
+        // group, as the map of a round of its own does
+        if (context.XRefSpecMapsByGroup is { Count: > 0 })
+        {
+            var xrefMaps = GetGroupNamesWithFiles(parameters)
+                .Select(groupName => ExportSingleXRefMap(parameters, context, context.XRefSpecMapsByGroup[groupName], GetXrefMapFileName(groupName)))
+                .ToList();
+
+            Logger.LogInfo("XRef map exported.");
+            return xrefMaps.Count switch
+            {
+                1 => xrefMaps[0],
+                > 1 => xrefMaps,
+                _ => null,
+            };
+        }
+
+        return ExportSingleXRefMap(parameters, context, context.XRefSpecMap, GetXrefMapFileNameWithGroup(parameters));
+    }
+
+    /// <summary>
+    /// The groups of a one-round build, in the order of the groups of the config, with the
+    /// map of their uids.
+    /// </summary>
+    private static List<ManifestGroupInfo> GetManifestGroups(DocumentBuildParameters parameters, DocumentBuildContext context)
+    {
+        if (context.XRefSpecMapsByGroup is not { Count: > 0 })
+        {
+            return
+                [
+                    new(parameters.GroupInfo)
+                    {
+                        XRefmap = GetXrefMapFileNameWithGroup(parameters)
+                    }
+                ];
+        }
+
+        return GetGroupNamesWithFiles(parameters)
+            .Select(groupName => new ManifestGroupInfo(GetGroupInfo(parameters, groupName))
+            {
+                XRefmap = GetXrefMapFileName(groupName)
+            })
+            .ToList();
+    }
+
+    /// <summary>
+    /// The names of the groups that have files, in the order of the groups of the config.
+    /// </summary>
+    private static IEnumerable<string> GetGroupNamesWithFiles(DocumentBuildParameters parameters)
+    {
+        return parameters.FileGroups.Values
+            .Select(fileGroup => fileGroup.Group?.Name ?? string.Empty)
+            .Distinct();
+    }
+
+    private static GroupInfo GetGroupInfo(DocumentBuildParameters parameters, string groupName)
+    {
+        return parameters.FileGroups.Values
+            .FirstOrDefault(fileGroup => (fileGroup.Group?.Name ?? string.Empty) == groupName)?.Group;
+    }
+
+    private static string ExportSingleXRefMap(
+        DocumentBuildParameters parameters,
+        DocumentBuildContext context,
+        ConcurrentDictionary<string, XRefSpec> specMap,
+        string xrefMapFileNameWithVersion)
+    {
         var xrefMap = new XRefMap
         {
-            References = (from xref in context.XRefSpecMap.Values.AsParallel()
+            References = (from xref in specMap.Values.AsParallel()
                                                                  .WithDegreeOfParallelism(parameters.MaxParallelism)
                                                                  .WithCancellation(context.CancellationToken)
                           select new XRefSpec(xref)
@@ -188,7 +250,6 @@ class SingleDocumentBuilder : IDisposable
                           }).ToList(),
         };
         xrefMap.Sort();
-        string xrefMapFileNameWithVersion = GetXrefMapFileNameWithGroup(parameters);
         YamlUtility.Serialize(
             Path.GetFullPath(Environment.ExpandEnvironmentVariables(Path.Combine(parameters.OutputBaseDir, xrefMapFileNameWithVersion))),
             xrefMap,
@@ -208,6 +269,11 @@ class SingleDocumentBuilder : IDisposable
             return Uri.EscapeDataString(parameters.VersionName) + "." + XRefMapFileName;
         }
         return XRefMapFileName;
+    }
+
+    private static string GetXrefMapFileName(string groupName)
+    {
+        return string.IsNullOrEmpty(groupName) ? XRefMapFileName : groupName + "." + XRefMapFileName;
     }
 
     public void Dispose()
