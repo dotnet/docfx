@@ -784,6 +784,63 @@ public class DocumentBuilderTest : TestBase
         return Newtonsoft.Json.Linq.JArray.Parse(File.ReadAllText(path)).Cast<Newtonsoft.Json.Linq.JObject>().ToList();
     }
 
+    [Fact]
+    public void TestBuildUsesTheUiStringsOfTheLocaleOfEachPage()
+    {
+        // The template defines its UI strings in token.json, and the strings of the ja
+        // locale in a token.ja.json next to it, which overrides the strings it defines
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{__global.inThisArticle}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+        CreateFile("token.json", """{ "inThisArticle": "In this article", "tocFilter": "Filter by title" }""", _templateFolder);
+        CreateFile("token.ja.json", """{ "inThisArticle": "この記事の内容" }""", _templateFolder);
+
+        // Build a three-locale site: the pages of the ja group are in Japanese, the pages
+        // of the en and fr groups in the UI language of the build — fr has no strings of
+        // its own, en doesn't declare a language
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md"], settings, lang: null),
+            CreateGroupParameters("ja", ["index.md"], settings, lang: "ja"),
+            CreateGroupParameters("fr", ["index.md"], settings, lang: "fr"),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The page of the ja locale gets the UI strings of its locale
+        var ja = File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html"));
+        Assert.Contains("""<title>この記事の内容</title>""", ja);
+
+        // The other pages get the UI strings of the build, also the fr locale that the
+        // template defines no strings for
+        foreach (var group in new[] { "en", "fr" })
+        {
+            var page = File.ReadAllText(Path.Combine(_outputFolder, group, "index.html"));
+            Assert.Contains("""<title>In this article</title>""", page);
+            Assert.DoesNotContain("この記事の内容", page);
+        }
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string lang)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group },
+                Metadata = lang == null
+                    ? ImmutableDictionary<string, object>.Empty
+                    : ImmutableDictionary<string, object>.Empty.Add("_lang", lang),
+            };
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
