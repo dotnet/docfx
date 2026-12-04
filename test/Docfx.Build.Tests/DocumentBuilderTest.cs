@@ -989,6 +989,41 @@ exports.getOptions = function (){
         }
     }
 
+    [Fact]
+    public void TestLinkToTheOutputLocationOfAnotherDestinationIsNotResolved()
+    {
+        // A link refers to a source file. The destination of a mapping with another destination names
+        // an output location, which stays InvalidFileLink, as the documentation describes in
+        // "Links to mapped resources"
+        var home = CreateFile("index.md",
+        [
+            "# Home",
+            "",
+            $"![By source path](~/{_inputFolder}/screenshots/logo.png)",
+            "![By output location](~/assets/images/logo.png)",
+        ], _inputFolder);
+        var image = CreateFile("screenshots/logo.png", string.Empty, _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [home], null, null);
+        files.Add(DocumentType.Resource, [image], _inputFolder + "/screenshots", "assets/images");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            Assert.Contains(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink && item.Message.Contains("~/assets/images/logo.png"));
+            Assert.DoesNotContain(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink && item.Message.Contains("screenshots/logo.png") && !item.Message.Contains("assets"));
+            Assert.True(File.Exists(Path.Combine(_outputFolder, "assets/images/logo.png")));
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
     private static void AssertMetadataEqual(object expected, object actual)
     {
         var expectedJObject = JObject.FromObject(expected);
