@@ -612,6 +612,14 @@ Assigns the files to a group, files of the same group are built together. The ou
 metadata of each group is defined in [`groups`](#groups). See
 [multiple versions and languages](../docs/versioning.md) for more information.
 
+### `fallback`
+
+Marks the mapping as the fallback of a version or locale: its files are the pages of another
+folder, mapped into the output of the group next to the group's own files. The build resolves
+[links between the folders](../docs/links-and-cross-references.md#links-to-mapped-resources)
+and reports the pages that are served untranslated with the `UntranslatedPages` code, see
+[locales](../docs/locales.md#report-pages-served-untranslated).
+
 ### `rootTocPath`
 
 The root TOC path of the group, used as the navbar of the group.

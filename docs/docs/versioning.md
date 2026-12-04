@@ -124,6 +124,11 @@ Builds that run separately per version each write the page lists of their own gr
 the lists of all builds combine, but a build can't report the pages of the versions it
 doesn't build.
 
+When a version maps the folder of another version into its own output, mark that mapping
+with `"fallback": true`: the build then reports the pages that are served from the other
+version's folder with the `UntranslatedPages` code, in the same way as
+[locales](locales.md#report-pages-served-untranslated).
+
 > [!NOTE]
 > Cross references do not resolve across groups. To resolve xrefs between versions, use
 > [`xref`](links-and-cross-references.md#cross-reference-using-xrefmap) to load the

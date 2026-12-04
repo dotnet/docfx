@@ -182,6 +182,56 @@ public class DocumentBuilderTest : TestBase
     }
 
     [Fact]
+    public void TestBuildSuggestsPagesServedUntranslatedFromAFallbackFolder()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+            // Build a fallback-folder site: the ja group maps its own folder and the
+            // folder of the default locale, which is declared as the group's fallback
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("ja/index.md", "# Japanese", _inputFolder)], Path.Combine(_inputFolder, "ja"), ".");
+            files.Add(DocumentType.Article, [CreateFile("en/only-en.md", "# Only in English", _inputFolder)], Path.Combine(_inputFolder, "en"), ".");
+
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                new()
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = settings,
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    VersionName = "ja",
+                    VersionDir = "ja",
+                    GroupInfo = new GroupInfo { Name = "ja", Destination = "ja" },
+                    FallbackSourceFolders = [Path.Combine(_inputFolder, "en")],
+                },
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The page list of the group holds the translated and the untranslated pages
+            AssertPageList(Path.Combine(_outputFolder, "ja", "pages.json"), ["index.html", "only-en.html"]);
+
+            // The page from the fallback folder is reported as served untranslated
+            var items = Listener.Items.Where(i => i.Code == SuggestionCodes.Versioning.UntranslatedPages).ToList();
+            var suggestion = Assert.Single(items);
+            Assert.Contains("only-en.html", suggestion.Message);
+            Assert.Contains("group 'ja'", suggestion.Message);
+            Assert.DoesNotContain("index.html", suggestion.Message);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
     public void TestBuildDoesNotSuggestPagesMissingFromGroupsThatShareAnOutputFolder()
     {
         Init();
