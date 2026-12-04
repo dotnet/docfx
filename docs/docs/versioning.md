@@ -130,7 +130,10 @@ version's folder with the `UntranslatedPages` code, in the same way as
 [locales](locales.md#report-pages-served-untranslated).
 
 > [!NOTE]
-> Cross references do not resolve across groups. To resolve xrefs between versions, use
+> Cross references resolve from the [default group](#report-missing-pages): a uid that a
+> group doesn't define resolves to the page of the default group, like a page without a
+> translation resolves to the page of the default locale. To resolve xrefs between versions
+> that are not the default, use
 > [`xref`](links-and-cross-references.md#cross-reference-using-xrefmap) to load the
 > `xrefmap.yml` of another version or docset.
 

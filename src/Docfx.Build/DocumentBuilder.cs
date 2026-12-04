@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Composition;
 using System.Composition.Hosting;
@@ -72,7 +73,15 @@ public sealed class DocumentBuilder : IDisposable
 
         var noContentFound = true;
         var emptyContentGroups = new List<string>();
-        foreach (var parameter in parameters)
+
+        // The default group builds first, whatever the order of the groups in the config,
+        // so that the uids it defines are the fallback of the other groups: a uid that only
+        // the default group defines resolves to its page, like a page without a translation
+        // resolves to the page of the default locale. The manifests keep the order of the
+        // groups of the config.
+        var defaultXRefSpecs = default(ConcurrentDictionary<string, XRefSpec>);
+        var builtManifests = new Manifest[parameters.Count];
+        foreach (var (parameter, index) in parameters.Select((p, i) => (p, i)).OrderBy(p => p.p.GroupInfo?.Default == true ? 0 : 1))
         {
             if (parameter.CustomLinkResolver != null)
             {
@@ -93,7 +102,7 @@ public sealed class DocumentBuilder : IDisposable
 
             if (parameter.Files.Count == 0)
             {
-                manifests.Add(new Manifest { SourceBasePath = StringExtension.ToNormalizedPath(EnvironmentContext.BaseDirectory) });
+                builtManifests[index] = new Manifest { SourceBasePath = StringExtension.ToNormalizedPath(EnvironmentContext.BaseDirectory) };
             }
             else
             {
@@ -116,14 +125,24 @@ public sealed class DocumentBuilder : IDisposable
                     Logger.LogInfo($"Start building for version: {parameter.VersionName}");
                 }
 
+                // The uids of the default group are the fallback of every other group
+                parameter.FallbackXRefSpecs = parameter.GroupInfo?.Default == true ? null : defaultXRefSpecs;
+
                 using var builder = new SingleDocumentBuilder
                 {
                     MetadataValidators = MetadataValidators.ToList(),
                     Processors = Processors,
                 };
-                manifests.Add(builder.Build(parameter, markdownService, cancellationToken));
+                builtManifests[index] = builder.Build(parameter, markdownService, cancellationToken, out var xrefSpecs);
+
+                // The first group marked as the default is the fallback of the others
+                if (parameter.GroupInfo?.Default == true && defaultXRefSpecs == null)
+                {
+                    defaultXRefSpecs = xrefSpecs;
+                }
             }
         }
+        manifests.AddRange(builtManifests.Where(manifest => manifest != null));
         if (noContentFound)
         {
             Logger.LogSuggestion(

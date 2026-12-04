@@ -841,6 +841,163 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildResolvesUidsFromTheDefaultGroup()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site: the English page defines a uid that the Japanese page
+        // references — it resolves to the English page, like a page without a translation
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", [("uid-page.md", """
+                ---
+                uid: EnArticle
+                title: The English article
+                ---
+                Defines a uid.
+                """), ("index.md", "# English home")], settings, @default: true),
+            CreateGroupParameters("ja", [("index.md", """
+                # Japanese home
+
+                [英語の記事](xref:EnArticle)
+                [日本語の記事](xref:JaArticle)
+                """), ("own-uid.md", """
+                ---
+                uid: JaArticle
+                title: The Japanese article
+                ---
+                Defines a uid of the ja group.
+                """)], settings, @default: false),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The xref from the ja page to the uid of the default group links to the English
+        // page. The href is relative to the Japanese page: the source files of the test
+        // live one folder below the working folder, so it climbs that folder too
+        var ja = File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html"));
+        Assert.Contains("""<a class="xref" href="../../en/uid-page.html">""", ja);
+
+        // A uid the group defines itself still resolves inside the group
+        Assert.Contains("""<a class="xref" href="own-uid.html">""", ja);
+
+        DocumentBuildParameters CreateGroupParameters(string group, (string file, string content)[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, bool @default)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(f => CreateFile($"{group}/{f.file}", f.content, _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildResolvesUidsFromTheDefaultGroupHoweverTheGroupsAreOrdered()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // The Japanese group is listed before the English one, the default: the build
+        // reorders the groups so that the default one defines its uids first, and the
+        // manifests keep the order of the config
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("ja", [("index.md", "[英語の記事](xref:EnArticle)")], settings),
+            CreateGroupParameters("en", [("uid-page.md", """
+                ---
+                uid: EnArticle
+                title: The English article
+                ---
+                Defines a uid.
+                """)], settings, @default: true),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The xref resolves although the default group comes last in the config. The href
+        // is relative to the Japanese page, climbing the folder of the test's input files
+        var ja = File.ReadAllText(Path.Combine(_outputFolder, "ja", "index.html"));
+        Assert.Contains("""<a class="xref" href="../../en/uid-page.html">""", ja);
+
+        // The manifest keeps the order of the groups: the ja group first
+        var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+        Assert.Equal("ja", manifest.Groups[0].Name);
+        Assert.Equal("en", manifest.Groups[1].Name);
+
+        DocumentBuildParameters CreateGroupParameters(string group, (string file, string content)[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, bool @default = false)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(f => CreateFile($"{group}/{f.file}", f.content, _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildReportsAUidThatNoGroupDefines()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // A uid that neither the group nor the default group defines stays unresolved
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                CreateGroupParameters("en", [("index.md", "# English home")], settings, @default: true),
+                CreateGroupParameters("ja", [("index.md", "[いない記事](xref:Nowhere)")], settings),
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            Assert.Contains(Listener.Items, i => i.Code == WarningCodes.Build.UidNotFound && i.Message.Contains("Nowhere"));
+
+            DocumentBuildParameters CreateGroupParameters(string group, (string file, string content)[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, bool @default = false)
+            {
+                var files = new FileCollection(Directory.GetCurrentDirectory());
+                files.Add(DocumentType.Article, [.. markdownFiles.Select(f => CreateFile($"{group}/{f.file}", f.content, _inputFolder))], Path.Combine(_inputFolder, group), ".");
+                return new DocumentBuildParameters
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = applyTemplateSettings,
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    VersionName = group,
+                    VersionDir = group,
+                    GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
+                };
+            }
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
