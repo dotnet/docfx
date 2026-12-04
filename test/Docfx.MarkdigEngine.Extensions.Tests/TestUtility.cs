@@ -21,7 +21,8 @@ public static class TestUtility
         Dictionary<string, string> files = null,
         MarkdigExtensionSetting[] optionalExtensions = null,
         Dictionary<string, string> notes = null,
-        PlantUmlOptions plantUml = null)
+        PlantUmlOptions plantUml = null,
+        MonikerDefinition monikerDefinition = null)
     {
         errors ??= [];
         tokens ??= [];
@@ -40,7 +41,7 @@ public static class TestUtility
             readFile: ReadFile);
 
         var pipelineBuilder = new MarkdownPipelineBuilder()
-            .UseDocfxExtensions(markdownContext, notes, plantUml)
+            .UseDocfxExtensions(markdownContext, notes, plantUml, monikerDefinition)
             .UseYamlFrontMatter()
             .UseOptionalExtensions(optionalExtensions);
 

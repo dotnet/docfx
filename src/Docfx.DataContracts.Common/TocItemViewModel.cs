@@ -92,6 +92,16 @@ public class TocItemViewModel
     [JsonPropertyName("order")]
     public int? Order { get; set; }
 
+    /// <summary>
+    /// The monikers the entry applies to: the union of the monikers of the page it links to
+    /// and of the entries below it, in the order they first appear. Null when neither covers
+    /// any moniker.
+    /// </summary>
+    [YamlMember(Alias = "monikers")]
+    [JsonProperty("monikers")]
+    [JsonPropertyName("monikers")]
+    public List<string> Monikers { get; set; }
+
     [YamlMember(Alias = Constants.PropertyName.Type)]
     [JsonProperty(Constants.PropertyName.Type)]
     [JsonPropertyName(Constants.PropertyName.Type)]

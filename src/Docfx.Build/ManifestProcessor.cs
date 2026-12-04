@@ -41,6 +41,8 @@ internal class ManifestProcessor
         // Afterwards, m.Item.Model.Content is always IDictionary
         NormalizeToObject();
 
+        RegisterPageMonikers();
+
         // Run getOptions from Template and feed options back to context
         // Template can feed back xref map, actually, the anchor # location can only be determined in template
         FeedOptions();
@@ -59,6 +61,67 @@ internal class ManifestProcessor
     private void UpdateContext()
     {
         _context.ResolveExternalXRefSpec();
+    }
+
+    /// <summary>
+    /// Registers the monikers each page covers, for the TOC entries that link to the pages
+    /// and for the models of the pages: the monikers the <c>monikerRange</c> map assigns its
+    /// file by its path, unioned with the ones its moniker zones evaluate to. A page whose
+    /// zones are all dropped and whose file the map doesn't match covers no moniker: it is
+    /// registered with an empty list, so that the TOC can tell it from a page without zones,
+    /// which is registered not at all.
+    /// </summary>
+    private void RegisterPageMonikers()
+    {
+        if (_context.MonikerDefinition == null)
+        {
+            return;
+        }
+
+        foreach (var m in _manifestWithContext)
+        {
+            List<string> monikers = null;
+
+            // The monikers the monikerRange map assigns the file of the page, by its path
+            if (_context.MonikerRangeMap?.GetMonikers(m.Item.LocalPathFromRoot) is { Count: > 0 } fileMonikers)
+            {
+                monikers = fileMonikers;
+            }
+
+            if (m.Item.Content is IDictionary<string, object> model
+                && model.TryGetValue(DataContracts.Common.Constants.PropertyName.Conceptual, out var content)
+                && content is string html)
+            {
+                if (MonikerZones.GetMonikers(html) is { Count: > 0 } zones)
+                {
+                    monikers ??= [];
+                    foreach (var name in zones)
+                    {
+                        if (!monikers.Contains(name))
+                        {
+                            monikers.Add(name);
+                        }
+                    }
+                }
+                else if (monikers == null && HasZonesInSource(m.FileModel))
+                {
+                    // Every zone of the page is dropped: the page covers no moniker, its
+                    // remaining content is the one outside the zones
+                    monikers = [];
+                }
+            }
+
+            if (monikers != null)
+            {
+                _context.FileMonikers[m.FileModel.Key] = monikers;
+            }
+        }
+
+        static bool HasZonesInSource(FileModel fileModel)
+        {
+            var path = fileModel.OriginalFileAndType.FullPath;
+            return File.Exists(path) && MonikerZones.HasZones(File.ReadAllText(path));
+        }
     }
 
     private void NormalizeToObject()
