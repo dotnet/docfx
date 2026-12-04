@@ -622,6 +622,12 @@ definition doesn't contain is reported with the `UndefinedViewMoniker` warning �
 moniker selection of the target page would not follow the link. Links without a view, and
 builds without a moniker definition, are not checked.
 
+The monikers a page covers — the union of the monikers its zones evaluate to, in the order
+they first appear — are recorded with the page: as `monikers` in its model, for the
+templates, and in the `monikers` of its entry in `manifest.json`, for the tooling that
+needs to know which versions a page applies to. A page without zones, and a build without
+a moniker definition, records none.
+
 ## Differences introduced by DFM syntax
 
 > [!Warning]
