@@ -1303,6 +1303,125 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildAppliesTheMonikerRangeMapToFilesByPath()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // A TOC links the pages of the map-covered folders and one out of them
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("toc.yml", """
+                - href: v8/b.md
+                - href: v8/blank.md
+                - href: v7/a.md
+                - href: plain.md
+                """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v7/a.md", "# For net-7.0", _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v8/b.md", "# For net-8.0 and later", _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v8/zoned.md", """
+                # Zoned under a covered folder
+
+                ::: moniker range="net-7.0"
+                For net-7.0.
+                ::: moniker-end
+                """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v8/blank.md", """
+                # A page whose zone is dropped, under a covered folder
+
+                ::: moniker range="< net-7.0"
+                For nothing: the definition starts at net-7.0.
+                ::: moniker-end
+                """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("plain.md", "# A page no pattern matches", _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("broken/x.md", "# A page whose pattern's range is invalid", _inputFolder)], _inputFolder, ".");
+
+            var definition = new MonikerDefinition
+            {
+                Monikers =
+                [
+                    new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                    new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                    new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+                ],
+            };
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder) { RawModelExportSettings = { Export = true } };
+
+            var parameters = new List<DocumentBuildParameters>
+            {
+                new()
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = settings,
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    MonikerDefinition = definition,
+                    MonikerRange =
+                    [
+                        new("**/v7/**", "net-7.0"),
+                        new("**/v8/**", ">= net-8.0"),
+                        new("**/broken/**", "not-a-moniker"),
+                        new("**/outside/**", "< net-7.0"),
+                    ],
+                },
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The manifest carries the monikers of each page: the ones the map assigns its
+            // file, unioned with the ones of its zones, and none for a page out of the map
+            var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+            List<string> MonikersOf(string file) =>
+                manifest.Files.Single(f => f.SourceRelativePath.Replace('\\', '/').EndsWith(file)).Monikers;
+            Assert.Equal(["net-7.0"], MonikersOf("v7/a.md"));
+            Assert.Equal(["net-8.0", "net-9.0"], MonikersOf("v8/b.md"));
+            Assert.Equal(["net-8.0", "net-9.0", "net-7.0"], MonikersOf("v8/zoned.md"));
+            Assert.Equal(["net-8.0", "net-9.0"], MonikersOf("v8/blank.md"));
+            Assert.Null(MonikersOf("plain.md"));
+            Assert.Null(MonikersOf("broken/x.md"));
+
+            // The raw model of a page carries its monikers, for the templates
+            var rawModel = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "v8", "zoned.raw.json")));
+            Assert.Equal(["net-8.0", "net-9.0", "net-7.0"], rawModel["monikers"].Select(t => (string)t));
+
+            // The TOC entries carry them too, and the page of a dropped zone under a
+            // covered folder is not blank: the map still covers it
+            var toc = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "toc.raw.json")));
+            var items = toc["items"].Children().ToList();
+            Assert.Equal(["net-8.0", "net-9.0"], items[0]["monikers"].Select(t => (string)t));
+            Assert.Equal(["net-8.0", "net-9.0"], items[1]["monikers"].Select(t => (string)t));
+            Assert.Equal(["net-7.0"], items[2]["monikers"].Select(t => (string)t));
+            Assert.Null(items[3]["monikers"]);
+            Assert.DoesNotContain(Listener.Items, i => i.Code == WarningCodes.Build.BlankTocPage);
+
+            // The ranges of the map that don't evaluate are reported: an undefined moniker
+            // and a range that resolves to no moniker
+            Assert.Contains(Listener.Items, i => i.Code == "undefined-moniker" && i.Message.Contains("not-a-moniker"));
+            Assert.Contains(Listener.Items, i => i.Code == WarningCodes.Build.EmptyMonikerRange && i.Message.Contains("**/outside/**"));
+
+            // Without a moniker definition, the map is ignored — reported once — and the
+            // pages carry no monikers
+            Listener.Items.Clear();
+            Directory.Delete(_outputFolder, recursive: true);
+            parameters[0].MonikerDefinition = null;
+            using (var builderWithoutDefinition = new DocumentBuilder(LoadAssemblies(), []))
+            {
+                builderWithoutDefinition.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+            }
+            Assert.Contains(Listener.Items, i => i.Code == WarningCodes.Build.MonikerRangeWithoutDefinition);
+            var manifestWithoutDefinition = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+            Assert.All(manifestWithoutDefinition.Files, file => Assert.Null(file.Monikers));
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");

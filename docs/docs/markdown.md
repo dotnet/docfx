@@ -607,7 +607,6 @@ This content applies to net-8.0: comparators in a range are combined with and.
 ```
 
 - Comparators support `=`, `<`, `<=`, `>` and `>=`, and are combined with `||` (or).
-- Comparators support `=`, `<`, `<=`, `>` and `>=`, and are combined with `||` (or).
 - A zone that resolves to no moniker is dropped from the rendered page, with the
   `empty-moniker-zone` warning.
 - A range that refers to a moniker that the definition doesn't contain is reported with the
@@ -622,11 +621,12 @@ definition doesn't contain is reported with the `UndefinedViewMoniker` warning �
 moniker selection of the target page would not follow the link. Links without a view, and
 builds without a moniker definition, are not checked.
 
-The monikers a page covers — the union of the monikers its zones evaluate to, in the order
+The monikers a page covers — the ones the [`monikerRange`](../reference/docfx-json-reference.md#monikerrange)
+map assigns its file by its path, unioned with the ones its zones evaluate to, in the order
 they first appear — are recorded with the page: as `monikers` in its model, for the
 templates, and in the `monikers` of its entry in `manifest.json`, for the tooling that
-needs to know which versions a page applies to. A page without zones, and a build without
-a moniker definition, records none.
+needs to know which versions a page applies to. A page whose file no pattern of the map
+matches and that has no zones, and a build without a moniker definition, records none.
 
 The [TOC](table-of-contents.md) carries the same information per entry: each entry gets the
 monikers of the page it links to — the topic page of a container entry or the page of a
@@ -638,7 +638,8 @@ A page whose zones are all dropped is reported when a TOC entry links to it: the
 covers no moniker and shows only its content outside the zones, so the entry leads to a
 page with little or nothing on it for every version. The `BlankTocPage` warning names the
 page and the TOC entry that links to it, and its severity can be changed with the
-[`rules`](../reference/docfx-json-reference.md#rules) option.
+[`rules`](../reference/docfx-json-reference.md#rules) option. A page whose file the
+`monikerRange` map covers is not reported, whatever its zones cover.
 
 ## Differences introduced by DFM syntax
 
