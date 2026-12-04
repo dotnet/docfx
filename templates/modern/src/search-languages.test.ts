@@ -183,3 +183,36 @@ test('the words of other languages are indexed when one language is configured',
   assert.deepStrictEqual(refs(index, '+docfx'), ['en.html'])
   assert.deepStrictEqual(refs(index, '+شروع'), ['fa.html'])
 })
+
+test('Chinese words are indexed as overlapping pairs of ideographs', async() => {
+  multi(lunr)
+  stemmer(lunr)
+
+  const docs: Record<string, SearchHit> = {
+    'zh.html': { href: 'zh.html', title: '欢迎使用 docfx 文档', summary: '搜索中文文本，找到其中的词。', keywords: '' },
+    'en.html': { href: 'en.html', title: 'docfx', summary: 'The installer is running', keywords: '' },
+  }
+
+  const languages = await loadLanguages(lunr, ['zh'])
+  const index = createIndex(docs, languages)
+
+  // A word written inside a longer word is found, without a dictionary
+  assert.deepStrictEqual(refs(index, lunrQuery('文档', ['zh'])), ['zh.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('欢迎', ['zh'])), ['zh.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('中文', ['zh'])), ['zh.html'])
+
+  // Every word of a longer query must be found
+  assert.deepStrictEqual(refs(index, lunrQuery('中文文本', ['zh'])), ['zh.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('搜索 安装', ['zh'])), [])
+
+  // English words are indexed next to the ideographs, without configuring English
+  assert.deepStrictEqual(refs(index, lunrQuery('docfx', ['zh'])), ['en.html', 'zh.html'])
+
+  // The stop words of Chinese are not indexed
+  assert.deepStrictEqual(refs(index, lunrQuery('的', ['zh'])), [])
+
+  // The query is not split into pairs of ideographs without Chinese configured: the
+  // words are indexed as they are written, between the separators
+  assert.deepStrictEqual(refs(index, '+欢迎'), ['zh.html'])
+  assert.deepStrictEqual(refs(index, lunrQuery('欢迎使用', ['en'])), [])
+})
