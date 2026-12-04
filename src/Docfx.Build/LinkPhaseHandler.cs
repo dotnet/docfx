@@ -165,11 +165,14 @@ internal class LinkPhaseHandler
 
     private void RegisterXRefSpec(SaveResult result, FileModel model)
     {
+        // The monikers the page of the uid covers: the uid applies to the versions of
+        // its page
+        var monikers = Context.ComputeFileMonikers(model.LocalPathFromRoot, model.Content);
         foreach (var spec in result.XRefSpecs)
         {
             if (!string.IsNullOrWhiteSpace(spec?.Uid))
             {
-                Context.RegisterXrefSpec(spec, Context.GetFileGroup(model.OriginalFileAndType.File)?.Group?.Name);
+                Context.RegisterXrefSpec(spec, Context.GetFileGroup(model.OriginalFileAndType.File)?.Group?.Name, monikers);
             }
         }
         foreach (var spec in result.ExternalXRefSpecs)
