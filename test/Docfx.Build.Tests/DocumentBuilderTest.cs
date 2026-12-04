@@ -433,6 +433,99 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildWritesARootPageThatRedirectsToTheLocaleOfTheReader()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site with the locale of each group and the English group as
+        // the default, so the site root redirects the reader to their language
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var parameters = new List<DocumentBuildParameters>
+        {
+            CreateGroupParameters("en", ["index.md"], settings, "en", @default: true),
+            CreateGroupParameters("ja", ["index.md"], settings, "ja", @default: false),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The root page matches the language of the browser against the locales, longest
+        // locale first, and falls back to the default group
+        var root = File.ReadAllText(Path.Combine(_outputFolder, "index.html"));
+        Assert.Contains("""["en", "./en/"]""", root);
+        Assert.Contains("""["ja", "./ja/"]""", root);
+        Assert.Contains("""window.location.replace(match || "./en/")""", root);
+        Assert.Contains("""<meta http-equiv="refresh" content="0;URL='./en/'">""", root);
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale, bool @default)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale, Default = @default },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildDoesNotOverwriteARootPageWithTheRedirect()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // Build a two-locale site next to a group whose pages are written to the site root:
+        // the home page of the root group stays, the redirect is not written over it
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+        var rootFiles = new FileCollection(Directory.GetCurrentDirectory());
+        rootFiles.Add(DocumentType.Article, [CreateFile("root/index.md", "The home page of the site root", _inputFolder)], Path.Combine(_inputFolder, "root"), ".");
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = rootFiles,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = settings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+            },
+            CreateGroupParameters("en", ["index.md"], settings, "en"),
+            CreateGroupParameters("ja", ["index.md"], settings, "ja"),
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The root page is the one the root files built
+        var root = File.ReadAllText(Path.Combine(_outputFolder, "index.html"));
+        Assert.Contains("""<p>The home page of the site root</p>""", root);
+        Assert.DoesNotContain("window.location.replace", root);
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string locale)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Locale = locale },
+            };
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");

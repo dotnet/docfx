@@ -15,6 +15,8 @@ a locale selector in the navbar that behaves like the one on
   falling back to the default locale.
 - Pages that exist in several locales declare their translations to
   [search engines](#search-engines) with `hreflang` alternates.
+- The [root page](#redirect-to-the-readers-language) of the site redirects the reader to
+  the locale of their browser.
 
 Locales can be combined with [multiple versions](versioning.md#combining-versions-and-locales)
 and [moniker sections](markdown.md#moniker-sections), e.g. `/repo/v2.0/en/` and `/repo/v2.0/ja/`,
@@ -246,20 +248,29 @@ than one locale gets `xhtml:link` elements with the `hreflang` of each locale th
 it, matching the alternates of the page, so the sitemap and the pages tell search engines
 the same translations.
 
-## Redirect to the default locale
+## Redirect to the reader's language
 
-Add a root `index.html` that redirects to the default locale:
+The root page of the site redirects the reader to the locale of their browser: it is
+written by the build, next to the locales, when two or more output folders declare a
+`locale` and the site root has no `index.html` of its own. It matches the language of the
+browser against the locales — `en-GB` matches the locale `en` —, and lands the reader on
+the locale of the [default group](#report-missing-translations), or the first locale, when
+their language matches none:
 
 ```html
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="refresh" content="0;URL='./en/'">
-  </head>
-  <body></body>
-</html>
+<script>
+  var locales = [["en", "./en/"], ["ja", "./ja/"]];
+  var language = (navigator.language || navigator.userLanguage || "").toLowerCase();
+  var match = null;
+  for (var i = 0; i < locales.length; i++) { /* … */ }
+  window.location.replace(match || "./en/");
+</script>
+<meta http-equiv="refresh" content="0;URL='./en/'">
 ```
+
+A site root that has its own `index.html` — from a group whose pages are written to the
+root, or from a file copied next to the output — is never overwritten: write your own root
+page and docfx leaves it alone.
 
 ## Right-to-left locales
 
