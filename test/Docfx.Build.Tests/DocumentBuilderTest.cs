@@ -1586,6 +1586,175 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildMergesTheVersionsOfAPageRoutedToOnePath()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // Two version folders route to one output folder: the pages at one path, with
+            // exclusive monikers, merge into one page — the content of each version in its
+            // own moniker zone
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("toc.yml", """
+            - href: v1/a.md
+            - href: v2/a.md
+            - href: plain.md
+            """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v1/a.md", """
+            ---
+            title: The page
+            ---
+            For net-7.0.
+            """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v1/b.md", "# Also for net-7.0", _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v2/a.md", """
+            ---
+            title: The page
+            ---
+            For net-8.0 and later, linking [the other page](b.md).
+            """, _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v2/b.md", "# Also for net-8.0 and later", _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("plain.md", "# A page no route matches", _inputFolder)], _inputFolder, ".");
+
+            var definition = new MonikerDefinition
+            {
+                Monikers =
+                [
+                    new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+            ],
+            };
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder) { RawModelExportSettings = { Export = true } };
+
+            var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = settings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                MonikerDefinition = definition,
+                MonikerRange =
+                [
+                    new("**/v1/**", "net-7.0"),
+                    new("**/v2/**", ">= net-8.0"),
+                ],
+                Routes =
+                [
+                    new($"{_inputFolder}/v1/", "docs/"),
+                    new($"{_inputFolder}/v2/", "docs/"),
+                ],
+            },
+        };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // One page is written at the shared path, with the content of each version in its
+            // own moniker zone
+            Assert.True(File.Exists(Path.Combine(_outputFolder, "docs", "a.html")), "docs/a.html is missing");
+            var page = File.ReadAllText(Path.Combine(_outputFolder, "docs", "a.html"));
+            Assert.Contains("""<div class="monikerRange" data-moniker="net-7.0">""", page);
+            Assert.Contains("""<div class="monikerRange" data-moniker="net-8.0 net-9.0">""", page);
+            Assert.Contains("For net-7.0.", page);
+            Assert.Contains("For net-8.0 and later", page);
+
+            // The link of the merged content resolves from the file it was written in
+            Assert.Contains("""<a href="b.html">""", page);
+
+            // The raw model of the page carries the union of the monikers of its versions
+            var rawModel = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "docs", "a.raw.json")));
+            Assert.Equal(["net-7.0", "net-8.0", "net-9.0"], rawModel["monikers"].Select(t => (string)t));
+
+            // The manifest records one page at the shared path, covering the union, with no
+            // duplicate output
+            var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+            var merged = manifest.Files.Where(f => f.Output.Values.Any(o => o.RelativePath == "docs/a.html")).ToList();
+            var entry = Assert.Single(merged);
+            Assert.Equal(["net-7.0", "net-8.0", "net-9.0"], entry.Monikers);
+            Assert.DoesNotContain(Listener.Items, i => i.Code == WarningCodes.Build.DuplicateOutputFiles);
+
+            // The TOC entries that link the merged files resolve to the one page, and carry
+            // the monikers it covers
+            var toc = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "toc.raw.json")));
+            var items = toc["items"].Children().ToList();
+            Assert.All(items.Take(2), item => Assert.Equal(["net-7.0", "net-8.0", "net-9.0"], item["monikers"].Select(t => (string)t)));
+            Assert.Null(items[2]["monikers"]);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestBuildReportsPagesRoutedToOnePathWithOverlappingMonikersAsDuplicates()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+            // Two version folders route to one output folder, but their ranges overlap: both
+            // pages apply to net-8.0, so they are duplicates, not versions of one page
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("v1/a.md", "# One page", _inputFolder)], _inputFolder, ".");
+            files.Add(DocumentType.Article, [CreateFile("v2/a.md", "# Another page", _inputFolder)], _inputFolder, ".");
+
+            var definition = new MonikerDefinition
+            {
+                Monikers =
+                [
+                    new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+            ],
+            };
+
+            var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder),
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                MonikerDefinition = definition,
+                MonikerRange =
+                [
+                    new("**/v1/**", ">= net-7.0"),
+                    new("**/v2/**", ">= net-8.0"),
+                ],
+                Routes =
+                [
+                    new($"{_inputFolder}/v1/", "docs/"),
+                    new($"{_inputFolder}/v2/", "docs/"),
+                ],
+            },
+        };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The pages are not merged: the duplicate output is reported, as files collected
+            // into the same dest are
+            Assert.Contains(Listener.Items, i => i.Code == WarningCodes.Build.DuplicateOutputFiles);
+            var page = File.ReadAllText(Path.Combine(_outputFolder, "docs", "a.html"));
+            Assert.DoesNotContain("monikerRange", page);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
