@@ -99,6 +99,32 @@ export default {
 }
 ```
 
+### Write the manifest from the groups
+
+The build can write the manifest for you: when two or more groups declare a `locale` and
+the site root serves no pages, a `locales.json` is written next to the output with one
+entry per group — the [label](../reference/docfx-json-reference.md#groups) of the group or
+its locale, the folder the group is built into, and `"default": true` for the
+[default group](#report-missing-translations):
+
+```json
+[
+  { "label": "English", "url": "./en/", "default": true },
+  { "label": "ja", "url": "./ja/" }
+]
+```
+
+Point the `locales` option at the site-root `locales.json`, e.g. `locales:
+'/repo/locales.json'` for a site served under `/repo/`. A combined version and locale
+site gets one entry per version of every locale, with the labels of one locale shared, so
+the generated manifest covers its locale dimension; the `versions.json` of such a site
+is written by hand, as is the entry of a version or locale served from the site root.
+
+A `locales.json` that the files of the build provide is never overwritten, and a build of
+a single locale writes none, so the manifest of sites that run one build per locale keeps
+working — write the entries such a build can't derive by hand, and the build leaves the
+file alone.
+
 Mark the fallback locale of the site with `"default": true` on one of its entries, as above
 with English: it is the locale opened when a page has no translation in the selected one.
 

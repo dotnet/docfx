@@ -274,9 +274,14 @@ The `locale` of a group is the language tag of the pages it builds, e.g. `"en"` 
 It is recorded in the `groups` section of `manifest.json` and is the source of the locale of
 a version or locale site for everything that needs one.
 
+The `label` of a group is shown for it in the version or locale selector: it is the label
+of the entry of the [generated manifest](../docs/versioning.md#write-the-manifest-from-the-groups).
+Without it, the label of a locale group is its locale and the label of a version group is
+its name.
+
 ```json
 "groups": {
-  "ja": { "dest": "ja", "locale": "ja" }
+  "ja": { "dest": "ja", "locale": "ja", "label": "日本語" }
 }
 ```
 
