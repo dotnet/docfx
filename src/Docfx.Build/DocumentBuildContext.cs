@@ -52,6 +52,69 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         }
         VersionFolder = versionDir;
         CancellationToken = cancellationToken;
+        FileGroups = parameters.FileGroups;
+        XRefSpecMapsByGroup = CreateXrefSpecMapsByGroup(parameters.FileGroups);
+        DefaultGroupName = parameters.FileGroups?.Values
+            .FirstOrDefault(fileGroup => fileGroup.Group?.Default == true)?.Group?.Name;
+    }
+
+    /// <summary>
+    /// The uid maps of a one-round build, by group name: the uids a group's pages define
+    /// stay apart from the ones of the other groups, so the same uid can exist in several
+    /// groups, and a uid resolves from the group of the page that references it, then from
+    /// the default group. Null when the build runs one round per group.
+    /// </summary>
+    internal Dictionary<string, ConcurrentDictionary<string, XRefSpec>> XRefSpecMapsByGroup { get; }
+
+    /// <summary>
+    /// The name of the group marked as the default of a one-round build, the fallback of
+    /// the uids of every other group. Null when no group is marked, and for builds that
+    /// run one round per group.
+    /// </summary>
+    internal string DefaultGroupName { get; }
+
+    /// <summary>
+    /// The group each file was collected for, by the path it was collected under. Null
+    /// for builds that run one round per group.
+    /// </summary>
+    internal IReadOnlyDictionary<string, FileGroup> FileGroups { get; }
+
+    private static Dictionary<string, ConcurrentDictionary<string, XRefSpec>> CreateXrefSpecMapsByGroup(
+        Dictionary<string, FileGroup> fileGroups)
+    {
+        if (fileGroups is not { Count: > 0 })
+        {
+            return null;
+        }
+
+        // One map per group, and one for the files that belong to no group
+        var maps = fileGroups.Values
+            .Select(fileGroup => fileGroup.Group?.Name)
+            .Distinct()
+            .ToDictionary(name => name ?? string.Empty, _ => new ConcurrentDictionary<string, XRefSpec>());
+        maps[string.Empty] = new();
+        return maps;
+    }
+
+    /// <summary>
+    /// The group the file was collected for, looked up by its path: the <c>~</c> prefix of
+    /// the working folder is accepted, as the file keys carry it. Null when the build runs
+    /// one round per group, or the file belongs to no group.
+    /// </summary>
+    internal FileGroup GetFileGroup(string file)
+    {
+        if (FileGroups is not { Count: > 0 } || string.IsNullOrEmpty(file))
+        {
+            return null;
+        }
+
+        var normalized = file.Replace('\\', '/');
+        if (normalized.StartsWith("~/", StringComparison.Ordinal))
+        {
+            normalized = normalized[2..];
+        }
+
+        return FileGroups.TryGetValue(normalized, out var fileGroup) ? fileGroup : null;
     }
 
     #region Constructors that used by test code.
@@ -407,6 +470,31 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
             });
     }
 
+    /// <summary>
+    /// Registers the uid a page of the group defines, in the uid map of its group: the
+    /// uids of a one-round build stay apart per group, so the same uid can be defined in
+    /// several of them.
+    /// </summary>
+    internal void RegisterXrefSpec(XRefSpec xrefSpec, string group)
+    {
+        if (XRefSpecMapsByGroup == null)
+        {
+            RegisterInternalXrefSpec(xrefSpec);
+            return;
+        }
+
+        var map = XRefSpecMapsByGroup[group ?? string.Empty];
+        map.AddOrUpdate(
+            xrefSpec.Uid,
+            xrefSpec,
+            (_, old) =>
+            {
+                Logger.LogWarning($"Uid({xrefSpec.Uid}) has already been defined in {((RelativePath)old.Href).RemoveWorkingFolder()}.",
+                    code: WarningCodes.Build.DuplicateUids);
+                return FilePathComparer.OSPlatformSensitiveStringComparer.Compare(old.Href, xrefSpec.Href) > 0 ? xrefSpec : old;
+            });
+    }
+
     public void RegisterInternalXrefSpecBookmark(string uid, string bookmark)
     {
         ArgumentNullException.ThrowIfNull(uid);
@@ -432,6 +520,35 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         }
     }
 
+    /// <summary>
+    /// Registers the bookmark of a uid a page of the group defines, on the spec of its own
+    /// group, or of the default group.
+    /// </summary>
+    internal void RegisterXrefSpecBookmark(string uid, string bookmark, string group)
+    {
+        if (XRefSpecMapsByGroup == null)
+        {
+            RegisterInternalXrefSpecBookmark(uid, bookmark);
+            return;
+        }
+
+        ArgumentNullException.ThrowIfNull(uid);
+        if (uid.Length == 0)
+        {
+            throw new ArgumentException("Uid cannot be empty", nameof(uid));
+        }
+
+        if (XRefSpecMapsByGroup[group ?? string.Empty].TryGetValue(uid, out var xref)
+            || (DefaultGroupName != null && XRefSpecMapsByGroup[DefaultGroupName].TryGetValue(uid, out xref)))
+        {
+            xref.Href = UriUtility.GetNonFragment(xref.Href) + "#" + bookmark;
+        }
+        else
+        {
+            throw new DocfxException($"Xref spec with uid {uid} not found. Can't register bookmark {bookmark} to it.");
+        }
+    }
+
     public XRefSpec GetXrefSpec(string uid)
     {
         ArgumentNullException.ThrowIfNull(uid);
@@ -444,6 +561,19 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         if (XRefSpecMap.TryGetValue(uid, out XRefSpec xref))
         {
             return xref;
+        }
+
+        // The uids of a one-round build live in the map of their group: the default group
+        // first, then the others in the order of the groups of the config
+        if (XRefSpecMapsByGroup != null)
+        {
+            foreach (var map in XRefSpecMapsInFallbackOrder())
+            {
+                if (map.TryGetValue(uid, out xref))
+                {
+                    return xref;
+                }
+            }
         }
 
         // A uid that no page of this group defines resolves from the default group, the
@@ -486,6 +616,66 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
 
         UnknownUids.TryAdd(uid, null);
         return null;
+    }
+
+    /// <summary>
+    /// The uid a page of the group references: the one its own group defines, then the one
+    /// the default group defines — the same chain a build that runs one round per group
+    /// resolves through.
+    /// </summary>
+    internal XRefSpec GetXrefSpec(string uid, string group)
+    {
+        if (XRefSpecMapsByGroup == null || string.IsNullOrWhiteSpace(uid))
+        {
+            return GetXrefSpec(uid);
+        }
+
+        if (XRefSpecMapsByGroup[group ?? string.Empty].TryGetValue(uid, out var xref))
+        {
+            return xref;
+        }
+
+        if (DefaultGroupName != null && XRefSpecMapsByGroup[DefaultGroupName].TryGetValue(uid, out xref))
+        {
+            return xref;
+        }
+
+        return GetXrefSpec(uid);
+    }
+
+    private IEnumerable<ConcurrentDictionary<string, XRefSpec>> XRefSpecMapsInFallbackOrder()
+    {
+        return XRefSpecMapsByGroup
+            .OrderBy(pair => pair.Key == DefaultGroupName ? 0 : 1)
+            .Select(pair => pair.Value);
+    }
+
+    /// <summary>
+    /// All the uid specs of the build: the ones of every group of a one-round build, and
+    /// the ones of the round otherwise.
+    /// </summary>
+    internal IEnumerable<XRefSpec> AllXRefSpecs()
+    {
+        if (XRefSpecMapsByGroup == null)
+        {
+            return XRefSpecMap.Values;
+        }
+
+        return XRefSpecMap.Values.Concat(XRefSpecMapsByGroup.Values.SelectMany(map => map.Values));
+    }
+
+    /// <summary>
+    /// The uid specs the groups of a later round resolve through: the ones of the default
+    /// group of a one-round build, and the ones of the round otherwise.
+    /// </summary>
+    internal ConcurrentDictionary<string, XRefSpec> DefaultXRefSpecs()
+    {
+        if (XRefSpecMapsByGroup == null)
+        {
+            return XRefSpecMap;
+        }
+
+        return XRefSpecMapsByGroup.TryGetValue(DefaultGroupName ?? string.Empty, out var map) ? map : XRefSpecMap;
     }
 
     public IImmutableList<string> GetTocFileKeySet(string key)

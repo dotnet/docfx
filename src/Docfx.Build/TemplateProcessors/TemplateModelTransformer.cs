@@ -55,13 +55,16 @@ public class TemplateModelTransformer
             ExportModel(model, item.FileWithoutExtension, _settings.RawModelExportSettings);
         }
 
+        // The group the file was collected for in a one-round build, the one of the round
+        // otherwise
+        var fileGroup = _context.GetFileGroup(item.Key);
         var manifestItem = new ManifestItem
         {
             Type = item.DocumentType,
             SourceRelativePath = item.LocalPathFromRoot,
             Metadata = item.Metadata,
-            Version = _context.VersionName,
-            Group = _context.GroupInfo?.Name,
+            Version = fileGroup?.Group?.Name ?? _context.VersionName,
+            Group = fileGroup?.Group?.Name ?? _context.GroupInfo?.Name,
             Monikers = monikers,
         };
 
@@ -332,7 +335,7 @@ public class TemplateModelTransformer
             using var sw = new StreamWriter(stream);
             if (extension.Equals(".html", StringComparison.OrdinalIgnoreCase))
             {
-                TransformHtml(context, result, manifestItem.SourceRelativePath, destFilePath, sw, out unresolvedXRefs);
+                TransformHtml(context, result, manifestItem.SourceRelativePath, destFilePath, manifestItem.Version, sw, out unresolvedXRefs);
             }
             else
             {
@@ -348,20 +351,20 @@ public class TemplateModelTransformer
         manifestItem.Output.Add(extension, ofi);
     }
 
-    private void TransformHtml(IDocumentBuildContext context, string html, string sourceFilePath, string destFilePath, StreamWriter outputWriter, out List<XRefDetails> unresolvedXRefs)
+    private void TransformHtml(IDocumentBuildContext context, string html, string sourceFilePath, string destFilePath, string group, StreamWriter outputWriter, out List<XRefDetails> unresolvedXRefs)
     {
         // Update href and xref
         HtmlDocument document = new();
         document.LoadHtml(html);
 
         unresolvedXRefs = [];
-        TransformXrefInHtml(context, sourceFilePath, destFilePath, document.DocumentNode, unresolvedXRefs);
+        TransformXrefInHtml(context, sourceFilePath, destFilePath, group, document.DocumentNode, unresolvedXRefs);
         TransformLinkInHtml(context, sourceFilePath, destFilePath, document.DocumentNode);
 
         document.Save(outputWriter);
     }
 
-    private void TransformXrefInHtml(IDocumentBuildContext context, string sourceFilePath, string destFilePath, HtmlNode node, List<XRefDetails> unresolvedXRefs)
+    private void TransformXrefInHtml(IDocumentBuildContext context, string sourceFilePath, string destFilePath, string group, HtmlNode node, List<XRefDetails> unresolvedXRefs)
     {
         var xrefLinkNodes = node.SelectNodes("//a[starts-with(@href, 'xref:')]");
         if (xrefLinkNodes != null)
@@ -378,7 +381,7 @@ public class TemplateModelTransformer
         {
             foreach (var xref in xrefNodes)
             {
-                var (resolved, warn) = UpdateXref(xref, context, "csharp", out var xrefDetails);
+                var (resolved, warn) = UpdateXref(xref, context, "csharp", group, out var xrefDetails);
                 if (warn)
                 {
                     unresolvedXRefs.Add(xrefDetails);
@@ -390,7 +393,7 @@ public class TemplateModelTransformer
         if (hasResolved)
         {
             // transform again as the resolved content may also contain xref to resolve
-            TransformXrefInHtml(context, sourceFilePath, destFilePath, node, unresolvedXRefs);
+            TransformXrefInHtml(context, sourceFilePath, destFilePath, group, node, unresolvedXRefs);
         }
     }
 
@@ -421,15 +424,16 @@ public class TemplateModelTransformer
         node.ParentNode.ReplaceChild(convertedNode, node);
     }
 
-    private (bool resolved, bool warn) UpdateXref(HtmlNode node, IDocumentBuildContext context, string language, out XRefDetails xref)
+    private (bool resolved, bool warn) UpdateXref(HtmlNode node, IDocumentBuildContext context, string language, string group, out XRefDetails xref)
     {
         xref = XRefDetails.From(node);
         XRefSpec xrefSpec = null;
         if (!string.IsNullOrEmpty(xref.Uid))
         {
             // Resolve external xref map first, and then internal xref map.
-            // Internal one overrides external one
-            xrefSpec = context.GetXrefSpec(HttpUtility.HtmlDecode(xref.Uid));
+            // Internal one overrides external one. In a one-round build, the uid resolves
+            // from the group of the page first, then from the default group.
+            xrefSpec = _context.GetXrefSpec(HttpUtility.HtmlDecode(xref.Uid), group);
             xref.ApplyXrefSpec(xrefSpec);
         }
 

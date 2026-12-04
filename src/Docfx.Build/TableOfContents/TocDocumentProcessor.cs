@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Composition;
 using System.Web;
 using Docfx.Build.Common;
+using Docfx.Build.Engine;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
 using Docfx.Plugins;
@@ -211,7 +212,12 @@ class TocDocumentProcessor : DisposableDocumentProcessor
 
     private static XRefSpec GetXrefFromUid(string uid, FileModel model, IDocumentBuildContext context, string includedFrom)
     {
-        var xref = context.GetXrefSpec(uid);
+        // In a one-round build, the uid resolves from the group of the TOC first, then
+        // from the default group — the same chain a build that runs one round per group
+        // resolves through
+        var xref = context is DocumentBuildContext buildContext
+            ? buildContext.GetXrefSpec(uid, buildContext.GetFileGroup(model.OriginalFileAndType.File)?.Group?.Name)
+            : context.GetXrefSpec(uid);
         if (xref == null)
         {
             Logger.LogWarning(
