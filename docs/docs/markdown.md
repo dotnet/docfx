@@ -570,6 +570,50 @@ contains it — and the selection is remembered across pages. When the current v
 [version selector](versioning.md#configure-the-version-selector) declares the monikers it
 covers, those monikers apply by default until the reader picks one.
 
+### Evaluate moniker ranges
+
+By default, the monikers of a range are compared by name only: `v1.1 || v2.0` covers those
+two monikers, and an operator such as `>=` is not evaluated. Declare the monikers your
+documentation covers with the [`monikerDefinition`](../reference/docfx-json-reference.md#monikerdefinition)
+build option — a file or the list inline — to have ranges evaluated at build time:
+
+```json
+{
+  "build": {
+    "monikerDefinition": {
+      "monikers": [
+        { "moniker_name": "net-7.0", "product_name": ".NET", "order": 70 },
+        { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+        { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+      ]
+    }
+  }
+}
+```
+
+Each moniker has a name, and the product it belongs to with its order: monikers are compared
+within their product, in the order of the `order` values (default 0), and monikers of the
+same order keep the order of the list. A range is evaluated to the explicit list of monikers
+it covers, so `>= net-8.0` is rendered as `data-moniker="net-8.0 net-9.0"`:
+
+```markdown
+::: moniker range=">= net-8.0"
+This content applies to net-8.0 and later.
+::: moniker-end
+
+::: moniker range="> net-7.0 < net-9.0"
+This content applies to net-8.0: comparators in a range are combined with and.
+::: moniker-end
+```
+
+- Comparators support `=`, `<`, `<=`, `>` and `>=`, and are combined with `||` (or).
+- A zone that resolves to no moniker is dropped from the rendered page, with the
+  `empty-moniker-zone` warning.
+- A range that refers to a moniker that the definition doesn't contain is reported with the
+  `undefined-moniker` warning, and a range that doesn't parse with `invalid-moniker-range`.
+  Use the [`rules`](../reference/docfx-json-reference.md#rules) option to change their
+  severity.
+
 ## Differences introduced by DFM syntax
 
 > [!Warning]
