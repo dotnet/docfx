@@ -145,6 +145,12 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     /// </summary>
     public MonikerDefinition MonikerDefinition { get; set; }
 
+    /// <summary>
+    /// The <c>monikerRange</c> map of the build, its ranges evaluated against the
+    /// definition: the monikers a file covers, by its path. Null when no map is configured.
+    /// </summary>
+    internal MonikerRangeMap MonikerRangeMap { get; set; }
+
     public ConcurrentDictionary<string, HashSet<string>> TocMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
     public HashSet<string> XRef { get; } = [];
@@ -317,7 +323,7 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     /// </summary>
     public IReadOnlyList<string> GetFileMonikers(string key)
     {
-        return FileMonikers.GetValueOrDefault(key);
+        return key == null ? null : FileMonikers.GetValueOrDefault(key);
     }
 
     public string UpdateHref(string href)

@@ -240,6 +240,23 @@ internal class BuildJsonConfig
     public MonikerDefinitionConfig MonikerDefinition { get; set; }
 
     /// <summary>
+    /// A map of glob patterns to moniker ranges: the monikers a file covers, by its path.
+    /// Each range is evaluated against the <c>monikerDefinition</c>, and a file takes the
+    /// union of the monikers of the patterns that match it.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// "monikerRange": {
+    ///   "docs/net-7.0/**": "net-7.0",
+    ///   "docs/net-8.0/**": ">= net-8.0"
+    /// }
+    /// </code>
+    /// </example>
+    [JsonProperty("monikerRange")]
+    [JsonPropertyName("monikerRange")]
+    public Dictionary<string, string> MonikerRange { get; set; }
+
+    /// <summary>
     /// Specifies the options for the sitemap.xml file.
     /// </summary>
     [JsonProperty("sitemap")]

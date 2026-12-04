@@ -46,6 +46,13 @@ public class DocumentBuildParameters
     public MonikerDefinition MonikerDefinition { get; set; }
 
     /// <summary>
+    /// The <c>monikerRange</c> build option: a map of glob patterns to moniker ranges, the
+    /// monikers a file covers, by its path. Each range is evaluated against the
+    /// <see cref="MonikerDefinition"/> at build time.
+    /// </summary>
+    public ImmutableArray<KeyValuePair<string, string>> MonikerRange { get; set; } = [];
+
+    /// <summary>
     /// The uids the default group of the build defines, as the fallback of the uids of this
     /// group: a uid that this group doesn't define resolves to the page of the default
     /// group, like a page without a translation resolves to the page of the default locale.
