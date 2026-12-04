@@ -10,6 +10,12 @@ public class GroupInfo
     public string Destination { get; set; }
 
     /// <summary>
+    /// The locale of the group, as a language tag like `en` or `zh-CN`: the locale of every
+    /// page the group builds.
+    /// </summary>
+    public string Locale { get; set; }
+
+    /// <summary>
     /// Whether this group is the default group: the page list of every other group is
     /// compared against it, and pages missing from a group are suggested while building.
     /// </summary>

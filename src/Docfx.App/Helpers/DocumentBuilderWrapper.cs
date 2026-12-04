@@ -210,6 +210,7 @@ internal static class DocumentBuilderWrapper
                 if (config.Groups != null && config.Groups.TryGetValue(pair.Key, out GroupConfig gi))
                 {
                     p.GroupInfo.Destination = gi.Destination;
+                    p.GroupInfo.Locale = gi.Locale;
                     p.GroupInfo.Default = gi.Default;
                     p.GroupInfo.Metadata = gi.Metadata;
                     if (!string.IsNullOrEmpty(gi.Destination))
