@@ -1069,6 +1069,76 @@ public class DocumentBuilderTest : TestBase
         }
     }
 
+    [Fact]
+    public void TestBuildRecordsTheMonikersOfEachPageInTheModelAndTheManifest()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "<html><head><title>{{{title}}}</title></head><body>{{{conceptual}}}</body></html>", _templateFolder);
+
+        // A page with moniker zones against a definition, and a page without any
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [CreateFile("zoned.md", """
+            # Zoned page
+
+            ::: moniker range=">= net-8.0"
+            For net-8.0 and later.
+            ::: moniker-end
+
+            ::: moniker range="net-7.0"
+            For net-7.0.
+            ::: moniker-end
+            """, _inputFolder)], _inputFolder, ".");
+        files.Add(DocumentType.Article, [CreateFile("plain.md", "# A page without moniker zones", _inputFolder)], _inputFolder, ".");
+
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+            ],
+        };
+        var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder) { RawModelExportSettings = { Export = true } };
+
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = settings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                MonikerDefinition = definition,
+            },
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The manifest carries the monikers of each page: the union of the monikers its
+        // zones cover, in the order they first appear, and none for a page without a zone
+        var manifest = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+        var monikersByFile = manifest.Files.ToDictionary(f => Path.GetFileName(f.SourceRelativePath), f => f.Monikers);
+        Assert.Equal(["net-8.0", "net-9.0", "net-7.0"], monikersByFile["zoned.md"]);
+        Assert.Null(monikersByFile["plain.md"]);
+
+        // The raw model of the page carries its monikers, for the templates
+        var rawModel = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "zoned.raw.json")));
+        Assert.Equal(["net-8.0", "net-9.0", "net-7.0"], rawModel["monikers"].Select(t => (string)t));
+
+        // Without a moniker definition, the zones are not evaluated and the pages carry no
+        // monikers
+        Directory.Delete(_outputFolder, recursive: true);
+        parameters[0].MonikerDefinition = null;
+        using (var builderWithoutDefinition = new DocumentBuilder(LoadAssemblies(), []))
+        {
+            builderWithoutDefinition.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+        }
+        var manifestWithoutDefinition = JsonUtility.Deserialize<Manifest>(Path.Combine(_outputFolder, "manifest.json"));
+        Assert.All(manifestWithoutDefinition.Files, file => Assert.Null(file.Monikers));
+    }
+
     private static void AssertPageList(string path, string[] expectedPages)
     {
         Assert.True(File.Exists(path), $"The page list {path} does not exist.");
