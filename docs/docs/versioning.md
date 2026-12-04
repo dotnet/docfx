@@ -52,6 +52,34 @@ declares the monikers it covers, moniker sections that don't apply to it are hid
 Custom templates and scripts can also use this attribute to show or hide version-specific
 content.
 
+A whole folder tree can carry its monikers instead of one zone per page: the
+[`monikerRange`](../reference/docfx-json-reference.md#monikerrange) build option maps glob
+patterns to moniker ranges, and every file under a pattern covers the monikers its range
+evaluates to. With the [`routes`](../reference/docfx-json-reference.md#routes) option mapping
+the same folder to a shared output folder, a page of each version is published at one path,
+and the [`monikers` recorded with the page](markdown.md#evaluate-moniker-ranges) tell the
+selector which version it applies to:
+
+```json
+{
+  "build": {
+    "monikerDefinition": "monikers.json",
+    "monikerRange": {
+      "docs/v1/**": "v1.0",
+      "docs/v2/**": ">= v2.0"
+    },
+    "routes": {
+      "docs/v1/": "docs/",
+      "docs/v2/": "docs/"
+    }
+  }
+}
+```
+
+Pages with the same output path are reported as duplicates, so a pattern like the one
+above fits the pages that apply to a single version each; for a page per version under one
+output path, build each version into its own folder as below.
+
 ## Build each version into its own folder
 
 For documentation where each version is built separately, for example API references generated

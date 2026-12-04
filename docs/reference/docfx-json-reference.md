@@ -345,6 +345,31 @@ that link to it — unioned with the ones its
 [`::: moniker range="..."`](../docs/markdown.md#evaluate-moniker-ranges) zones cover. A
 range that doesn't evaluate against the definition is reported while building.
 
+### `routes`
+
+A map of source folders to output folders: where a file is published, by where it comes
+from. A file under a source folder is published under the output folder, at the path it
+has below the source one:
+
+```json
+{
+  "build": {
+    "routes": {
+      "docs/v1/": "docs/",
+      "samples/": "samples/"
+    }
+  }
+}
+```
+
+The folders are relative to the docfx.json file, like the `src` and `dest` of the
+[`files`](#files) option — and a route wins over the `src`/`dest` mapping of the content
+item that collected the file. When several routes match a file, the most specific source
+folder wins: the longest one, and among equally long ones the first declared.
+
+Links, TOC entries, the page lists and `sitemap.xml` all resolve to the routed paths.
+Files routed to the same output path are reported as duplicates.
+
 ### `sitemap`
 
 Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file.
