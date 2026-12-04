@@ -368,7 +368,10 @@ item that collected the file. When several routes match a file, the most specifi
 folder wins: the longest one, and among equally long ones the first declared.
 
 Links, TOC entries, the page lists and `sitemap.xml` all resolve to the routed paths.
-Files routed to the same output path are reported as duplicates.
+Files routed to the same output path are reported as duplicates — unless the monikers they
+cover are exclusive, in which case they merge into one page, as the
+[versioning guide](../docs/versioning.md#write-version-specific-content-with-monikers)
+describes.
 
 ### `sitemap`
 

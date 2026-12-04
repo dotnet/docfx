@@ -43,6 +43,11 @@ internal class ManifestProcessor
 
         RegisterPageMonikers();
 
+        // The one-shot topic divergence: the files the routes publish at one path with
+        // exclusive monikers merge into one page, before anything resolves through the
+        // file map or transforms the models
+        TopicDivergence.Merge(_manifestWithContext, _context);
+
         // Run getOptions from Template and feed options back to context
         // Template can feed back xref map, actually, the anchor # location can only be determined in template
         FeedOptions();
