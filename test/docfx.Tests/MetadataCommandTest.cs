@@ -346,7 +346,7 @@ public class MetadataCommandTest : TestBase
 
         await DotnetApiCatalog.Exec(
             new(new MetadataJsonItemConfig { Dest = _outputFolder, Src = new(new FileMappingItem([.. projects])) { Expanded = true } }),
-            new(), Directory.GetCurrentDirectory());
+            new(), Directory.GetCurrentDirectory(), cancellationToken: TestContext.Current.CancellationToken);
 
         // Both assemblies declare `Shared.Widget`, so one of them is dropped.
         Assert.Contains(listener.GetItemsByLogLevel(LogLevel.Warning), x => x.Message.Contains("Ignore duplicated member"));
@@ -371,7 +371,7 @@ public class MetadataCommandTest : TestBase
             }),
             new(), Directory.GetCurrentDirectory(),
             // The array form: each assembly is qualified by its own name.
-            assemblyUids: new(["a", "b"]));
+            assemblyUids: new(["a", "b"]), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(listener.GetItemsByLogLevel(LogLevel.Warning), x => x.Message.Contains("Ignore duplicated member"));
 
@@ -423,7 +423,7 @@ public class MetadataCommandTest : TestBase
                 AssemblyLabel = AssemblyLabel.Suffix,
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new(["a", "b"]));
+            assemblyUids: new(["a", "b"]), cancellationToken: TestContext.Current.CancellationToken);
 
         var tocViewModel = YamlUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.yml")).Items;
         Assert.Equal(["Other (a)", "Shared (a)", "Other (b)", "Shared (b)"], tocViewModel.Select(x => x.Name));
@@ -453,7 +453,7 @@ public class MetadataCommandTest : TestBase
                 AssemblyLabel = AssemblyLabel.Shared,
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new(["a", "b"]));
+            assemblyUids: new(["a", "b"]), cancellationToken: TestContext.Current.CancellationToken);
 
         // Ordered by UID: `a::Other`, `a::Shared`, `b::Shared`.
         var tocViewModel = YamlUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.yml")).Items;
@@ -489,7 +489,7 @@ public class MetadataCommandTest : TestBase
                 AssemblyLabel = Enum.Parse<AssemblyLabel>(assemblyLabel),
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new(["a", "b"]));
+            assemblyUids: new(["a", "b"]), cancellationToken: TestContext.Current.CancellationToken);
 
         var tocViewModel = YamlUtility.Deserialize<List<TocItemViewModel>>(Path.Combine(_outputFolder, "toc.yml"));
         Assert.Equal([expectedOther, expectedSharedInA, expectedSharedInB], tocViewModel.Select(x => x.Name));
@@ -509,7 +509,7 @@ public class MetadataCommandTest : TestBase
                 NamespaceLayout = NamespaceLayout.Nested,
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new() { ["a"] = "A", ["b"] = "B" });
+            assemblyUids: new() { ["a"] = "A", ["b"] = "B" }, cancellationToken: TestContext.Current.CancellationToken);
 
         // A node per assembly groups the namespaces of that assembly. It names the assembly and has no
         // page of its own, so it carries no uid, and the namespaces under it keep their own names.
@@ -541,7 +541,7 @@ public class MetadataCommandTest : TestBase
                 Src = new(new FileMappingItem([.. projects])) { Expanded = true },
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new(["a", "b"]));
+            assemblyUids: new(["a", "b"]), cancellationToken: TestContext.Current.CancellationToken);
 
         // The namespace page is titled `Namespace {name}`, and that name is the namespace as it is declared,
         // not a namespace segment that does not exist. Only the UID and the file name carry the assembly.
@@ -581,7 +581,7 @@ public class MetadataCommandTest : TestBase
                 NamespaceLayout = NamespaceLayout.Nested,
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new() { ["a"] = "A", ["b"] = "B" });
+            assemblyUids: new() { ["a"] = "A", ["b"] = "B" }, cancellationToken: TestContext.Current.CancellationToken);
 
         var tocViewModel = YamlUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.yml")).Items;
 
@@ -616,7 +616,7 @@ public class MetadataCommandTest : TestBase
                     Src = new(new FileMappingItem(projects[1])) { Expanded = true },
                     AssemblyUidOverride = "Second",
                 }),
-            new(), Directory.GetCurrentDirectory());
+            new(), Directory.GetCurrentDirectory(), cancellationToken: TestContext.Current.CancellationToken);
 
         foreach (var (folder, prefix) in new[] { (_outputFolder, "First"), (otherOutputFolder, "Second") })
         {
@@ -642,7 +642,7 @@ public class MetadataCommandTest : TestBase
                 AssemblyUidOverride = "not a component",
             }),
             new(), Directory.GetCurrentDirectory(),
-            assemblyUids: new() { ["a"] = "also/invalid", [""] = "A" });
+            assemblyUids: new() { ["a"] = "also/invalid", [""] = "A" }, cancellationToken: TestContext.Current.CancellationToken);
 
         // Every invalid value is reported and dropped, and generation continues unqualified.
         Assert.Equal(3, listener.GetItemsByLogLevel(LogLevel.Warning).Count(x => x.Code == "InvalidAssemblyUid"));

@@ -40,7 +40,7 @@ public class AssemblyUidBuildTest : TestBase
             # Widgets
 
             @a::Shared.Widget and <xref:b::Shared.Widget> and [the method](xref:a::Shared.Widget.Do).
-            """);
+            """, TestContext.Current.CancellationToken);
 
         var configPath = Path.Combine(_projectFolder, "docfx.json");
         await File.WriteAllTextAsync(configPath,
@@ -60,7 +60,7 @@ public class AssemblyUidBuildTest : TestBase
                 "dest": "_site"
               }
             }
-            """);
+            """, TestContext.Current.CancellationToken);
 
         // Both entry points manage the log listeners themselves, so an unresolved link cannot be observed
         // through a `TestListenerScope` here. The rendered HTML says it just as well: an xref that does not
@@ -79,11 +79,11 @@ public class AssemblyUidBuildTest : TestBase
         // A constructor is the case where the two stages sanitize a second character, `#ctor` -> `-ctor`,
         // so it is the one that shows the file name and the href still agree.
         Assert.True(File.Exists(Path.Combine(site, "api", "a--Shared.Widget.-ctor.html")));
-        var namespacePage = await File.ReadAllTextAsync(Path.Combine(site, "api", "a--Shared.html"));
+        var namespacePage = await File.ReadAllTextAsync(Path.Combine(site, "api", "a--Shared.html"), TestContext.Current.CancellationToken);
         Assert.DoesNotContain("a::Shared.Widget.#ctor", namespacePage);
 
         // Every authored link resolves, each to its own assembly.
-        var index = await File.ReadAllTextAsync(Path.Combine(site, "index.html"));
+        var index = await File.ReadAllTextAsync(Path.Combine(site, "index.html"), TestContext.Current.CancellationToken);
         Assert.Contains("href=\"api/a--Shared.Widget.html\"", index);
         Assert.Contains("href=\"api/b--Shared.Widget.html\"", index);
         // The member link lands on its own page and on the anchor of the member within it.
@@ -92,7 +92,7 @@ public class AssemblyUidBuildTest : TestBase
         // The references inside a page follow too: the type page links to the namespace page of its own
         // assembly, and the link reads as the namespace is declared. The UID itself still appears in
         // `data-uid`, which is where it belongs.
-        var type = await File.ReadAllTextAsync(Path.Combine(site, "api", "a--Shared.Widget.html"));
+        var type = await File.ReadAllTextAsync(Path.Combine(site, "api", "a--Shared.Widget.html"), TestContext.Current.CancellationToken);
         Assert.Contains("href=\"a--Shared.html\">Shared</a>", type);
         Assert.Contains("data-uid=\"a::Shared.Widget\"", type);
     }
@@ -141,14 +141,14 @@ public class AssemblyUidBuildTest : TestBase
                 "dest": "_site"
               }
             }
-            """);
+            """, TestContext.Current.CancellationToken);
 
         await DotnetApiCatalog.GenerateManagedReferenceYamlFiles(configPath);
         await Docset.Build(configPath);
 
         var site = Path.Combine(_projectFolder, "_site", "api");
-        var shared = await File.ReadAllTextAsync(Path.Combine(site, "a--Shared.html"));
-        var other = await File.ReadAllTextAsync(Path.Combine(site, "a--Other.html"));
+        var shared = await File.ReadAllTextAsync(Path.Combine(site, "a--Shared.html"), TestContext.Current.CancellationToken);
+        var other = await File.ReadAllTextAsync(Path.Combine(site, "a--Other.html"), TestContext.Current.CancellationToken);
 
         Assert.Contains($"<title>{expectedSharedTitle} ", shared);
         Assert.Contains($">{expectedSharedTitle}</h1>", shared);
