@@ -1,0 +1,8 @@
+{
+  "channels": [
+    { "channel": "10.0", "projectTfm": "net10.0" },
+    { "channel": "11.0", "projectTfm": "net10.0" },
+    { "channel": "11.0", "projectTfm": "net11.0" }
+  ],
+  "releaseIndex": "https://builds.dotnet.microsoft.com/dotnet/release-metadata/releases-index.json"
+}

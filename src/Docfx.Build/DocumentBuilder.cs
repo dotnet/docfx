@@ -110,6 +110,7 @@ public sealed class DocumentBuilder : IDisposable
                 }
 
                 parameter.Metadata = _postProcessorsManager.PrepareMetadata(parameter.Metadata);
+                parameter.Metadata = TextDirection.RemoveInvalidDir(parameter.Metadata);
                 if (!string.IsNullOrEmpty(parameter.VersionName))
                 {
                     Logger.LogInfo($"Start building for version: {parameter.VersionName}");
@@ -158,6 +159,7 @@ public sealed class DocumentBuilder : IDisposable
             .Create();
 
         generatedManifest.Files.Sort((a, b) => (a.SourceRelativePath ?? "").CompareTo(b.SourceRelativePath ?? ""));
+        generatedManifest.DocfxVersion = typeof(DocumentBuilder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
         JsonUtility.Serialize("manifest.json", generatedManifest, indented: true);
 
         EnvironmentContext.FileAbstractLayerImpl = null;

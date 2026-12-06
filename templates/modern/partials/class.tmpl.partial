@@ -11,12 +11,13 @@
 {{#children}}
 
 {{#overload}}
-<a id="{{id}}" data-uid="{{uid}}"></a>
+<a id="{{id}}" data-uid="{{uid}}" data-overload></a>
 {{/overload}}
 
 <h3 id="{{id}}" data-uid="{{uid}}">
-  {{name.0.value}}
-  {{#sourceurl}}<a class="header-action link-secondary" title="View source" href="{{sourceurl}}"><i class="bi bi-code-slash"></i></a>{{/sourceurl}}
+  {{! dir="auto" lays the name out by its first character, e.g. `Calculator()` stays left-to-right in a right-to-left page }}
+  <span dir="auto">{{name.0.value}}</span>
+  {{#sourceurl}}<a class="header-action link-secondary" title="{{__global.viewSource}}" href="{{sourceurl}}"><i class="bi bi-code-slash"></i></a>{{/sourceurl}}
 </h3>
 
 <div class="markdown level1 summary">{{{summary}}}</div>
@@ -130,18 +131,4 @@
 {{/children}}
 {{/children}}
 
-{{#seealso.0}}
-<h2 id="seealso">{{__global.seealso}}</h2>
-<div class="seealso">
-{{/seealso.0}}
-{{#seealso}}
-  {{#isCref}}
-    <div>{{{type.specName.0.value}}}</div>
-  {{/isCref}}
-  {{^isCref}}
-    <div>{{{url}}}</div>
-  {{/isCref}}
-{{/seealso}}
-{{#seealso.0}}
-</div>
-{{/seealso.0}}
+{{>partials/class.seealso}}

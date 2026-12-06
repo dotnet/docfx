@@ -297,15 +297,22 @@ Set the name of the `ICustomHrefGenerator` derived class.
 
 ### `groups`
 
-Specifies the output folder of specified group name.
+Specifies the output folder and metadata of specified group name.
 
 ```json
 "groups": {
   "v1": {
-    "dest": "output_dir_v1"
+    "dest": "output_dir_v1",
+    "moniker_range": "v1"
   }
 }
 ```
+
+All files of the same content [group](#group) are built together, into the output folder defined
+by `dest`. Any other key of a group, such as `moniker_range`, is applied as metadata to every file
+built in that group, overriding global metadata and being overridden by file metadata.
+
+See [multiple versions and languages](../docs/versioning.md) for more information.
 
 ### `sitemap`
 
@@ -447,6 +454,41 @@ Disables the default filter configuration file.
 
 Disables generation of view source links.
 
+### `sourceLinkExclude`
+
+Hides **View Source** links for matching **source document paths**, without removing APIs or their documentation. Defaults to `[]` (no additional exclusions).
+
+| Input to Docfx | Path matched |
+| --- | --- |
+| Source files or projects | The source file path supplied by the compiler |
+| DLLs | The source document path recorded in the portable PDB, possibly from another build machine |
+
+**These are path-string matches, not directory searches.** Docfx does not scan `obj` or require the source files to exist locally. Patterns are **not relative to `docfx.json` or `metadata.src`**, and do not match GitHub URLs.
+
+For example, `**/ExampleGenerator/**` matches a PDB path such as `MyLibrary/obj/Release/net10.0/ExampleGenerator/Generated.g.cs`:
+
+```json
+{
+  "metadata": [
+    {
+      "src": [{ "files": ["**/bin/Release/**/MyLibrary.dll"] }],
+      "dest": "api",
+      "sourceLinkExclude": [
+        "**/ExampleGenerator/**"
+      ]
+    }
+  ]
+}
+```
+
+Use `/` in patterns; both `/` and `\` in document paths are supported. A leading `**/` matches any directory prefix. Matching uses the [file-mapping glob syntax](#glob-patterns), ignores case, and includes hidden directories.
+
+A document is excluded if **any** pattern matches; these are not ordered include/exclude rules. Another non-excluded PDB document can still provide a partial type's link. API reference links are unchanged.
+
+For source or project input, a partial type uses the last declaration remaining after applying these rules and the existing `obj` directory exclusion. This lets a type extended by a source generator link to its handwritten declaration. If every declaration is excluded, the source information is retained without a link. Relative `<code source="...">` includes continue to use their original source directory.
+
+`metadata.src[].exclude` instead excludes **input files**, and `disableGitFeatures` disables all View Source links. This setting only applies your path rules; it does not classify generated code from attributes or comments, or verify URL availability. See the [examples](../docs/dotnet-api-docs.md#exclude-selected-view-source-links) for combining input exclusions with source-link rules.
+
 ### `codeSourceBasePath`
 
 Specify the base directory that is used to resolve code source (e.g. `<code source="Example.cs">`).
@@ -460,14 +502,14 @@ Specifies an optional set of MSBuild properties used when interpreting project f
   "metadata": [
     {
       "properties": {
-          "TargetFramework": "netstandard2.0"
+          "Configuration": "Debug"
       }
     }
   ]
 }
 ```
 > [!Note]
-> Make sure to specify `"TargetFramework": <one of the frameworks>` in your docfx.json when the project is targeting for multiple platforms.
+> MSBuild applies these properties to every project it loads, including the projects referenced by the ones being documented. A `TargetFramework` property chooses which framework of a multi-targeted project is documented, but also loads the projects it references for that framework; see [Projects that target multiple frameworks](../docs/dotnet-api-docs.md#projects-that-target-multiple-frameworks).
 
 > [!Note]
 > When generating metadata from source code files.
@@ -499,6 +541,8 @@ Specifies how namespaces in TOC are organized:
 
 - `flattened` (default): Renders namespaces as a single flat list.
 - `nested`: Renders namespaces in a nested tree form.
+
+For `mref` output, local namespace references are resolved by UID during the build, using generated API pages, other build inputs, or configured xref maps. Unresolved namespaces are rendered as plain text. This applies to both source and assembly inputs; external namespace URLs are unchanged.
 
 ### `memberLayout`
 
@@ -644,6 +688,16 @@ Specifies the source directory relative to the `docfx.json` directory, supports 
 
 The folder name for the generated files.
 
+### `group`
+
+Assigns the files to a group, files of the same group are built together. The output folder and
+metadata of each group is defined in [`groups`](#groups). See
+[multiple versions and languages](../docs/versioning.md) for more information.
+
+### `rootTocPath`
+
+The root TOC path of the group, used as the navbar of the group.
+
 ### Glob Patterns
 
 - `*`: Matches 0 or more characters in a single path portion.
@@ -714,4 +768,3 @@ Choose the URL pattern of the generated link for `View Source` and `Improve this
 ### `_noindex`
 
 File(s) specified are not returned in search results
-

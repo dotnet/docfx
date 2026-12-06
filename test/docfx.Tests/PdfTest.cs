@@ -1,16 +1,39 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using Docfx.Pdf;
 using Docfx.Tests.Common;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+using Microsoft.Playwright;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Actions;
 using UglyToad.PdfPig.Content;
 using UglyToad.PdfPig.Outline;
+using UglyToad.PdfPig.Outline.Destinations;
 
 namespace Docfx.Tests;
 
 [Collection("docfx STA")]
 public class PdfTest : TestBase
 {
+    [Fact]
+    public async Task APageThatDoesNotAnswerIsGivenUpOn()
+    {
+        // as a page whose own script keeps it busy answers nothing, which Playwright waits for without a timeout
+        var never = new TaskCompletionSource<string>();
+        var (answered, answer) = await PdfBuilder.WaitOrGiveUp(never.Task, TimeSpan.FromMilliseconds(10), CancellationToken.None);
+        Assert.False(answered);
+        Assert.Null(answer);
+        // failing once given up on, as when the page is closed, says nothing
+        never.SetException(new InvalidOperationException("closed"));
+
+        Assert.Equal((true, "state"), await PdfBuilder.WaitOrGiveUp(Task.FromResult("state"), TimeSpan.FromMilliseconds(10), CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => PdfBuilder.WaitOrGiveUp(Task.FromException<string>(new InvalidOperationException()), TimeSpan.FromSeconds(1), CancellationToken.None));
+    }
+
     [Theory]
     [InlineData(null, null)]
     [InlineData(false, false)]
@@ -31,8 +54,8 @@ public class PdfTest : TestBase
                 _ => true,
             };
 
-            var header = string.Concat(page.Letters.Where(l => l.GlyphRectangle.Bottom > page.Height - 50).Select(l => l.Value));
-            var footer = string.Concat(page.Letters.Where(l => l.GlyphRectangle.Top < 50).Select(l => l.Value));
+            var header = string.Concat(page.Letters.Where(l => l.BoundingBox.Bottom > page.Height - 50).Select(l => l.Value));
+            var footer = string.Concat(page.Letters.Where(l => l.BoundingBox.Top < 50).Select(l => l.Value));
             if (showHeaderFooter)
             {
                 Assert.Equal($"HEADER-{page.Number}-OF-5", header);
@@ -68,8 +91,8 @@ public class PdfTest : TestBase
                 _ => true,
             };
 
-            var header = string.Concat(page.Letters.Where(l => l.GlyphRectangle.Bottom > page.Height - 50).Select(l => l.Value));
-            var footer = string.Concat(page.Letters.Where(l => l.GlyphRectangle.Top < 50).Select(l => l.Value));
+            var header = string.Concat(page.Letters.Where(l => l.BoundingBox.Bottom > page.Height - 50).Select(l => l.Value));
+            var footer = string.Concat(page.Letters.Where(l => l.BoundingBox.Top < 50).Select(l => l.Value));
             Assert.Empty(header);
             Assert.Equal(showFooter ? $"{page.Number} / 5" : "", footer);
         }
@@ -105,8 +128,8 @@ public class PdfTest : TestBase
         static void AssertMargin(Page page, string expected, bool header)
         {
             var letters = page.Letters.Where(l => header
-                ? l.GlyphRectangle.Bottom > page.Height - 50
-                : l.GlyphRectangle.Top < 50).ToArray();
+                ? l.BoundingBox.Bottom > page.Height - 50
+                : l.BoundingBox.Top < 50).ToArray();
 
             Assert.Equal(expected, string.Concat(letters.Select(l => l.Value)));
             if (expected.Length == 0)
@@ -114,17 +137,113 @@ public class PdfTest : TestBase
 
             Assert.All(letters, letter =>
             {
-                Assert.InRange(letter.GlyphRectangle.Left, 0, page.Width);
-                Assert.InRange(letter.GlyphRectangle.Right, 0, page.Width);
-                Assert.InRange(letter.GlyphRectangle.Bottom, header ? page.Height - 50 : 0, header ? page.Height : 50);
-                Assert.InRange(letter.GlyphRectangle.Top, header ? page.Height - 50 : 0, header ? page.Height : 50);
+                Assert.InRange(letter.BoundingBox.Left, 0, page.Width);
+                Assert.InRange(letter.BoundingBox.Right, 0, page.Width);
+                Assert.InRange(letter.BoundingBox.Bottom, header ? page.Height - 50 : 0, header ? page.Height : 50);
+                Assert.InRange(letter.BoundingBox.Top, header ? page.Height - 50 : 0, header ? page.Height : 50);
             });
-            Assert.InRange(letters.Max(l => l.GlyphRectangle.Right), page.Width - 50, page.Width);
+            Assert.InRange(letters.Max(l => l.BoundingBox.Right), page.Width - 50, page.Width);
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BookmarksNavigateToTopOfPage(bool groupChapters)
+    {
+        using var pdf = await BuildPdf(false, false, customTemplates: false,
+            firstPageSize: "Letter", secondPageSize: "A4 landscape", groupChapters: groupChapters);
+
+        Assert.True(pdf.TryGetBookmarks(out var bookmarks));
+        var chapters = bookmarks.Roots;
+        if (groupChapters)
+        {
+            var group = Assert.IsType<DocumentBookmarkNode>(Assert.Single(chapters));
+            AssertPageDestination(pdf, group.Destination, 4);
+            chapters = group.Children;
+        }
+
+        Assert.Collection(chapters,
+            bookmark => AssertPageDestination(pdf, Assert.IsType<DocumentBookmarkNode>(bookmark).Destination, 4),
+            bookmark => AssertPageDestination(pdf, Assert.IsType<DocumentBookmarkNode>(bookmark).Destination, 5));
+    }
+
+    [Fact]
+    public async Task TocLinksNavigateToTopOfPage()
+    {
+        using var pdf = await BuildPdf(false, false, customTemplates: false,
+            firstPageSize: "Letter", secondPageSize: "A4 landscape");
+
+        for (var pageNumber = 2; pageNumber <= 3; pageNumber++)
+        {
+            var links = pdf.GetPage(pageNumber).GetAnnotations()
+                .Select(annotation => annotation.Action).OfType<GoToAction>().ToArray();
+
+            Assert.NotEmpty(links);
+            Assert.All(links, link => AssertPageDestination(pdf, link.Destination, pageNumber + 2));
+        }
+    }
+
+    [Fact]
+    public async Task LoadsPagesFromAPortChromiumRestricts()
+    {
+        await using var server = await ServeOnRestrictedPort();
+        var url = server.Urls.First();
+
+        PlaywrightHelper.EnsurePlaywrightNodeJsPath();
+        Microsoft.Playwright.Program.Main(["install", "chromium", "--only-shell"]);
+        using var playwright = await Playwright.CreateAsync();
+
+        await using (var browser = await playwright.Chromium.LaunchAsync())
+        {
+            var page = await browser.NewPageAsync();
+            var error = await Assert.ThrowsAsync<PlaywrightException>(() => page.GotoAsync(url));
+            Assert.Contains("ERR_UNSAFE_PORT", error.Message);
+        }
+
+        await using (var browser = await playwright.Chromium.LaunchAsync(new() { Args = PdfBuilder.GetBrowserArgs(new(url)) }))
+        {
+            var page = await browser.NewPageAsync();
+            await page.GotoAsync(url);
+            Assert.Equal("Served", await page.TextContentAsync("body"));
+        }
+
+        static async Task<WebApplication> ServeOnRestrictedPort()
+        {
+            foreach (var port in new[] { 1723, 6000, 6665, 10080, 5060 })
+            {
+                var builder = WebApplication.CreateBuilder();
+                builder.Logging.ClearProviders();
+                builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
+                var app = builder.Build();
+                app.MapGet("/", () => Results.Content("<html><body>Served</body></html>", "text/html"));
+                try
+                {
+                    await app.StartAsync();
+                    return app;
+                }
+                catch (IOException)
+                {
+                    // the port is taken on this machine: another restricted one shows the same
+                    await app.DisposeAsync();
+                }
+            }
+
+            Assert.Skip("Every restricted port tried is taken.");
+            return null;
+        }
+    }
+
+    private static void AssertPageDestination(PdfDocument pdf, ExplicitDestination destination, int pageNumber)
+    {
+        Assert.Equal(pageNumber, destination.PageNumber);
+        Assert.Equal(ExplicitDestinationType.FitHorizontally, destination.Type);
+        Assert.Equal(pdf.GetPage(pageNumber).MediaBox.Bounds.Top, destination.Coordinates.Top);
+    }
+
     private async Task<PdfDocument> BuildPdf(
-        bool? onCover, bool? onToc, bool customTemplates, string coverPageSize = null, bool staticTemplates = false)
+        bool? onCover, bool? onToc, bool customTemplates, string coverPageSize = null, bool staticTemplates = false,
+        string firstPageSize = null, string secondPageSize = null, bool groupChapters = false)
     {
         var directory = GetRandomFolder();
         var configPath = CreateFile("docfx.json",
@@ -139,17 +258,23 @@ public class PdfTest : TestBase
             }
             """, directory);
 
+        var chapters =
+            """
+            - name: ChapterOne
+              href: first.html
+            - name: ChapterTwo
+              href: second.html
+            """;
+        if (groupChapters)
+            chapters = "- name: Chapters\n  items:\n  " + chapters.Replace("\n", "\n  ");
+
         var toc =
             """
             pdf: true
             pdfCoverPage: cover.html
             pdfTocPage: true
             items:
-            - name: ChapterOne
-              href: first.html
-            - name: ChapterTwo
-              href: second.html
-            """;
+            """ + "\n" + chapters;
         if (onCover.HasValue)
             toc += $"\npdfHeaderFooterOnCover: {onCover.Value.ToString().ToLowerInvariant()}";
         if (onToc.HasValue)
@@ -179,8 +304,8 @@ public class PdfTest : TestBase
             """, directory);
         CreateFile("public/docfx.min.css", "", directory);
         CreateFile("cover.html", Html("Cover body", coverPageSize), directory);
-        CreateFile("first.html", Html("First article body"), directory);
-        CreateFile("second.html", Html("Second article body"), directory);
+        CreateFile("first.html", Html("First article body", firstPageSize), directory);
+        CreateFile("second.html", Html("Second article body", secondPageSize), directory);
 
         await Docset.Build(configPath);
         await Docset.Pdf(configPath);
