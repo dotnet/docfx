@@ -354,11 +354,27 @@ static class PdfBuilder
 
             try
             {
-                // One call per page: a call per heading costs a round trip to the browser each, which adds up on
-                // the thousands of headings of an API PDF.
-                var elements = await page.EvaluateAsync<string[][]>(
-                    "selector => Array.from(document.querySelectorAll(selector)).map(e => [e.tagName, e.getAttribute('id') || '', e.innerText])",
-                    selector);
+                // Only the headings the PDF prints are listed. Whether a heading is printed is up to the print styles
+                // of the template, not to what the page shows on screen: a tab that is not selected is hidden on
+                // screen, and the modern template prints it while the default template does not. So the page is
+                // laid out for print while the headings are read, and a heading the print layout does not render
+                // is left out.
+                await page.EmulateMediaAsync(new() { Media = Media.Print });
+                string[][] elements;
+                try
+                {
+                    // One call per page: a call per heading costs a round trip to the browser each, which adds up on
+                    // the thousands of headings of an API PDF.
+                    elements = await page.EvaluateAsync<string[][]>(
+                        "selector => Array.from(document.querySelectorAll(selector)).filter(e => e.checkVisibility()).map(e => [e.tagName, e.getAttribute('id') || '', e.innerText])",
+                        selector);
+                }
+                finally
+                {
+                    // the page is reused for the next one, which loads with the screen media as before
+                    if (!page.IsClosed)
+                        await page.EmulateMediaAsync(new() { Media = Media.Null });
+                }
                 foreach (var element in elements)
                 {
                     var level = int.Parse(element[0][1].ToString());
