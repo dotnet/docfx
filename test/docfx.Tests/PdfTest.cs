@@ -219,6 +219,11 @@ public class PdfTest : TestBase
             #### Deeper than the depth
 
             ## Run the tool
+
+            <div id="component"></div>
+            <script>
+            document.getElementById('component').attachShadow({ mode: 'open' }).innerHTML = '<h2 id="shadow">Inside a component</h2>';
+            </script>
             """, directory);
 
         await Docset.Build(configPath);
@@ -229,6 +234,8 @@ public class PdfTest : TestBase
         Assert.Contains("Install the tool", toc);
         Assert.Contains("Check the prerequisites", toc);
         Assert.Contains("Run the tool", toc);
+        // Playwright selectors look inside open shadow roots
+        Assert.Contains("Inside a component", toc);
         Assert.DoesNotContain("Deeper than the depth", toc);
         Assert.True(toc.IndexOf("Install the tool") < toc.IndexOf("Check the prerequisites"));
         Assert.True(toc.IndexOf("Check the prerequisites") < toc.IndexOf("Run the tool"));

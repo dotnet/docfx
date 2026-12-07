@@ -364,10 +364,9 @@ static class PdfBuilder
                 try
                 {
                     // One call per page: a call per heading costs a round trip to the browser each, which adds up on
-                    // the thousands of headings of an API PDF.
-                    elements = await page.EvaluateAsync<string[][]>(
-                        "selector => Array.from(document.querySelectorAll(selector)).filter(e => e.checkVisibility()).map(e => [e.tagName, e.getAttribute('id') || '', e.innerText])",
-                        selector);
+                    // the thousands of headings of an API PDF. The locator also finds headings inside open shadow roots.
+                    elements = await page.Locator(selector).EvaluateAllAsync<string[][]>(
+                        "elements => elements.filter(e => e.checkVisibility()).map(e => [e.tagName, e.getAttribute('id') || '', e.innerText])");
                 }
                 finally
                 {
