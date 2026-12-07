@@ -185,6 +185,63 @@ public class PdfTest : TestBase
     }
 
     [Fact]
+    public async Task HeadingsTocListsTheHeadingsOfThePage()
+    {
+        var directory = GetRandomFolder();
+        var configPath = CreateFile("docfx.json",
+            """
+            {
+                "build": {
+                    "content": [{ "files": [ "*.md", "toc.yml" ] }],
+                    "template": ["default"],
+                    "dest": "_site"
+                }
+            }
+            """, directory);
+        CreateFile("toc.yml",
+            """
+            pdf: true
+            pdfTocPage: true
+            pdfTocSource: headings
+            pdfTocHeadingDepth: 3
+            items:
+            - name: Setup
+              href: setup.md
+            """, directory);
+        CreateFile("setup.md",
+            """
+            # Setup
+
+            ## Install the tool
+
+            ### Check the prerequisites
+
+            #### Deeper than the depth
+
+            ## Run the tool
+
+            <div id="component"></div>
+            <script>
+            document.getElementById('component').attachShadow({ mode: 'open' }).innerHTML = '<h2 id="shadow">Inside a component</h2>';
+            </script>
+            """, directory);
+
+        await Docset.Build(configPath);
+        await Docset.Pdf(configPath);
+
+        using var pdf = PdfDocument.Open(Path.Combine(directory, "_site", "toc.pdf"));
+        var toc = pdf.GetPage(1).Text;
+        Assert.Contains("Install the tool", toc);
+        Assert.Contains("Check the prerequisites", toc);
+        Assert.Contains("Run the tool", toc);
+        // Playwright selectors look inside open shadow roots
+        Assert.Contains("Inside a component", toc);
+        Assert.DoesNotContain("Deeper than the depth", toc);
+        Assert.True(toc.IndexOf("Install the tool") < toc.IndexOf("Check the prerequisites"));
+        Assert.True(toc.IndexOf("Check the prerequisites") < toc.IndexOf("Run the tool"));
+    }
+
+    [Fact]
     public async Task LoadsPagesFromAPortChromiumRestricts()
     {
         await using var server = await ServeOnRestrictedPort();
