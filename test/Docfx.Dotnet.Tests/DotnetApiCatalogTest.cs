@@ -103,6 +103,62 @@ public class DotnetApiCatalogTest : TestBase
         Assert.True(File.Exists(Path.Combine(_outputFolder, ".manifest")));
     }
 
+    [Theory]
+    [InlineData("{}", LogLevel.Warning)]
+    [InlineData("""{"DuplicateParameter":"info"}""", LogLevel.Info)]
+    public async Task DuplicateParameterDiagnosticsRespectRules(string rules, LogLevel expectedLevel)
+    {
+        CreateFile("input.cs", """
+            namespace Sample;
+
+            public class BaseApi
+            {
+                /// <typeparam name="T">The inherited type parameter.</typeparam>
+                /// <param name="value">The inherited parameter.</param>
+                public virtual void Write<T>(T value) { }
+            }
+
+            public class Api : BaseApi
+            {
+                /// <typeparam name="T">The local type parameter.</typeparam>
+                /// <typeparam name="T">The duplicate type parameter.</typeparam>
+                /// <param name="value">The local parameter.</param>
+                /// <inheritdoc path="/param"/>
+                public override void Write<T>(T value) { }
+            }
+            """, _inputFolder);
+
+        var configFile = CreateFile("docfx.json", $$"""
+            {
+              "metadata": [{ "src": [{ "files": ["input.cs"] }], "dest": "api", "disableGitFeatures": true }],
+              "rules": {{rules}}
+            }
+            """, _inputFolder);
+
+        var listener = new TestLoggerListener(i => i.Message.StartsWith("Duplicate", StringComparison.Ordinal));
+        Logger.RegisterListener(listener);
+        var originalRules = Logger.Rules;
+        try
+        {
+            await DotnetApiCatalog.GenerateManagedReferenceYamlFiles(configFile);
+        }
+        finally
+        {
+            Logger.Rules = originalRules;
+        }
+
+        Assert.Collection(listener.Items,
+            item => AssertDiagnostic(item, "Duplicate parameter 'value' found in comments, the latter one is ignored."),
+            item => AssertDiagnostic(item, "Duplicate type parameter 'T' found in comments, the latter one is ignored."));
+
+        void AssertDiagnostic(ILogItem item, string message)
+        {
+            Assert.Equal(message, item.Message);
+            Assert.Equal("DuplicateParameter", item.Code);
+            Assert.Equal(expectedLevel, item.LogLevel);
+        }
+    }
+
     private string CreateExcludeAllFilter() => CreateFile("filterConfig.yml",
         """
         apiRules:

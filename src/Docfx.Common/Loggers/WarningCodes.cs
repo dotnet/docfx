@@ -30,6 +30,7 @@ public static class WarningCodes
     {
         public const string FailedToResolveAnalyzer = "FailedToResolveAnalyzer";
         public const string FailedToLoadAnalyzer = "FailedToLoadAnalyzer";
+        public const string DuplicateParameter = "DuplicateParameter";
     }
 
     public static class Markdown

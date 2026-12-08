@@ -266,7 +266,11 @@ internal partial class XmlComment
             if (!result.TryAdd(name, description))
             {
                 string path = context.Source?.Remote != null ? Path.Combine(EnvironmentContext.BaseDirectory, context.Source.Remote.Path) : context.Source?.Path;
-                Logger.LogWarning($"Duplicate {contentType} '{name}' found in comments, the latter one is ignored.", file: StringExtension.ToDisplayPath(path), line: context.Source?.StartLine.ToString());
+                Logger.LogWarning(
+                    $"Duplicate {contentType} '{name}' found in comments, the latter one is ignored.",
+                    file: StringExtension.ToDisplayPath(path),
+                    line: context.Source?.StartLine.ToString(),
+                    code: WarningCodes.Metadata.DuplicateParameter);
             }
         }
 
