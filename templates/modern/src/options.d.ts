@@ -35,6 +35,13 @@ export type LocaleOption = {
 
   /** The base URL of this locale's site, resolved against the page URL, e.g. `/repo/ja/`. */
   url: string,
+
+  /**
+   * Marks the default locale. When a page has no translation in the selected locale, the
+   * selector opens the same page in this locale, as the [fallback](https://dotnet.github.io/docfx/docs/locales.html#selecting-a-locale)
+   * of the missing translation.
+   */
+  default?: boolean,
 }
 
 export type IconLink = {

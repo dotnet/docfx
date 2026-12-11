@@ -13,7 +13,7 @@ namespace Docfx.Build.TableOfContents;
 
 public static class TocHelper
 {
-    internal static List<FileModel> ResolveToc(ImmutableList<FileModel> models)
+    internal static List<FileModel> ResolveToc(ImmutableList<FileModel> models, ImmutableDictionary<string, FileAndType> sourceFiles = null)
     {
         var tocCache = new Dictionary<string, TocItemInfo>(FilePathComparer.OSPlatformSensitiveStringComparer);
         var nonReferencedTocModels = new List<FileModel>();
@@ -22,7 +22,7 @@ public static class TocHelper
         {
             tocCache[model.OriginalFileAndType.FullPath] = new TocItemInfo(model.OriginalFileAndType, (TocItemViewModel)model.Content);
         }
-        var tocResolver = new TocResolver(tocCache);
+        var tocResolver = new TocResolver(tocCache, sourceFiles);
         foreach (var key in tocCache.Keys.ToList())
         {
             tocCache[key] = tocResolver.Resolve(key);
