@@ -19,6 +19,24 @@ internal class GroupConfig
     public string Destination { get; set; }
 
     /// <summary>
+    /// The locale of the group, as a language tag like `en` or `zh-CN`: the locale of every
+    /// page the group builds. The source of the locale of a version or locale site for the
+    /// features that need one — the language of the site for search engines, and the
+    /// selector manifests.
+    /// </summary>
+    [JsonProperty("locale")]
+    [JsonPropertyName("locale")]
+    public string Locale { get; set; }
+
+    /// <summary>
+    /// Marks the default group: the page list of every other group is compared against it,
+    /// and pages missing from a group are suggested while building.
+    /// </summary>
+    [JsonProperty("default")]
+    [JsonPropertyName("default")]
+    public bool? Default { get; set; }
+
+    /// <summary>
     /// Extension metadata.
     /// </summary>
     [Newtonsoft.Json.JsonExtensionData]
