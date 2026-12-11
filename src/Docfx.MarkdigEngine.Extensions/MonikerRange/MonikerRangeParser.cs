@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using Markdig.Helpers;
 using Markdig.Parsers;
 using Markdig.Renderers.Html;
@@ -16,10 +17,20 @@ public class MonikerRangeParser : BlockParser
 
     private readonly MarkdownContext _context;
 
-    public MonikerRangeParser(MarkdownContext context)
+    /// <summary>
+    /// The moniker definition the ranges are evaluated against. Without a definition, a range
+    /// is only split on <c>||</c> to fill the <c>data-moniker</c> attribute, and operators
+    /// like <c>&gt;=</c> are not evaluated.
+    /// </summary>
+    private readonly MonikerDefinition _monikerDefinition;
+
+    private readonly ConcurrentDictionary<string, (IReadOnlyList<string> monikers, IReadOnlyList<MonikerRangeError> errors)> _evaluationCache = new(StringComparer.OrdinalIgnoreCase);
+
+    public MonikerRangeParser(MarkdownContext context, MonikerDefinition monikerDefinition = null)
     {
         OpeningCharacters = [':'];
         _context = context;
+        _monikerDefinition = monikerDefinition;
     }
 
     public override BlockState TryOpen(BlockProcessor processor)
@@ -95,7 +106,7 @@ public class MonikerRangeParser : BlockParser
 
         monikerRange.GetAttributes().AddClass("monikerRange");
         monikerRange.GetAttributes().AddPropertyIfNotExist("range", monikerRange.MonikerRange);
-        monikerRange.GetAttributes().AddPropertyIfNotExist("data-moniker", GetMonikerNames(monikerRange.MonikerRange));
+        monikerRange.GetAttributes().AddPropertyIfNotExist("data-moniker", GetMonikerNames(monikerRange));
 
         processor.NewBlocks.Push(monikerRange);
 
@@ -152,12 +163,41 @@ public class MonikerRangeParser : BlockParser
     }
 
     /// <summary>
-    /// Extracts a space-separated list of moniker names from a moniker range, for example
-    /// <c>net-5.0 || net-7.0</c> becomes <c>net-5.0 net-7.0</c>. The result is used by
-    /// client-side version selectors to filter moniker sections (the <c>data-moniker</c> attribute).
+    /// Evaluates the range of a moniker zone against the moniker definition, when one is
+    /// configured, and stores the result on the block: the <c>data-moniker</c> attribute is
+    /// filled with the evaluated monikers, and a zone that resolves to no moniker is dropped
+    /// from the rendered page. Unknown monikers and invalid ranges are reported as warnings.
     /// </summary>
-    private static string GetMonikerNames(string monikerRange)
+    private string GetMonikerNames(MonikerRangeBlock monikerRange)
     {
-        return string.Join(' ', monikerRange.Split("||").Select(name => name.Trim()).Where(name => name.Length > 0));
+        if (_monikerDefinition is null)
+        {
+            // Without a definition, the range is only split on `||`: operators are not evaluated
+            return string.Join(' ', monikerRange.MonikerRange.Split("||").Select(name => name.Trim()).Where(name => name.Length > 0));
+        }
+
+        var (monikers, errors) = _evaluationCache.GetOrAdd(monikerRange.MonikerRange, EvaluateRange);
+
+        foreach (var error in errors)
+        {
+            _context.LogWarning(error.Code, $"Invalid moniker range: {error.Message}", monikerRange, line: monikerRange.Line);
+        }
+
+        if (monikers.Count == 0 && errors.Count == 0)
+        {
+            _context.LogWarning(
+                "empty-moniker-zone",
+                $"Moniker range '{monikerRange.MonikerRange}' evaluates to no moniker, the content of the zone is dropped.",
+                monikerRange,
+                line: monikerRange.Line);
+        }
+
+        monikerRange.Monikers = monikers;
+        return string.Join(' ', monikers);
+
+        (IReadOnlyList<string>, IReadOnlyList<MonikerRangeError>) EvaluateRange(string range)
+        {
+            return _monikerDefinition.Evaluate(range);
+        }
     }
 }
