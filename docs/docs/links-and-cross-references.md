@@ -112,6 +112,22 @@ In `about.md`, link to the image's source path:
 
 Docfx rewrites this to `../assets/images/About.png` in `articles/about.html`. Using `~/assets/images/About.png` instead produces an `InvalidFileLink` warning because that path names the output location rather than a source file included in the build.
 
+When several source folders are mapped to the same destination, a link can also refer to a file that another of these folders provides. It is resolved by the path the file has at the destination. For example, a locale that translates only some pages can take the other pages from the folder of the default locale, by mapping that folder and excluding its own translated files:
+
+```json
+{
+  "build": {
+    "content": [
+      { "files": [ "**/*.md" ], "src": "en", "dest": ".", "exclude": [ "index.md" ], "group": "ja" },
+      { "files": [ "**/*.md" ], "src": "ja", "dest": ".", "group": "ja" }
+    ],
+    "groups": { "ja": { "dest": "ja" } }
+  }
+}
+```
+
+In `ja/index.md`, `[Guide](guide/intro.md)` then links to `en/guide/intro.md`, which is generated as `guide/intro.html`. Includes and code snippets are still read from the folder of the file.
+
 ## Cross references
 
 Besides creating links using file path, docfx supports links to another resource identified by ID. This is useful for cases where you want to create path-independent references or share resources between projects using IDs.

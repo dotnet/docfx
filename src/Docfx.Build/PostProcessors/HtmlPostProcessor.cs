@@ -24,6 +24,7 @@ sealed class HtmlPostProcessor : IPostProcessor
         if (!_handlerInitialized)
         {
             Handlers.Add(new ValidateBookmark());
+            Handlers.Add(new HreflangHandler());
 
             bool keepDebugInfo = false;
             var docfxKeepDebugInfo = EnvironmentVariables.KeepDebugInfo switch
