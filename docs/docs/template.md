@@ -117,6 +117,8 @@ export default {
 
 Languages that have no [lunr language](https://github.com/MihaiValentin/lunr-languages#supported-languages), such as Persian, are indexed as they are written. Persian joins the parts of a word with a zero-width non-joiner, e.g. `برنامه‌نویسی`. The parts are indexed as separate words, and a search finds a page by the whole word as well as by one of its parts.
 
+Chinese (`zh`) is supported without a lunr language: add it to `lunrLanguages` and the ideographs of every text are indexed as overlapping pairs of characters, e.g. `欢迎使用` is indexed as `欢迎`, `迎使` and `使用`, so that a word written inside a longer word is found — Chinese writes its words without spaces between them. The stop words of Chinese are removed, and a query is split into the same pairs of characters.
+
 
 ## Custom Template
 

@@ -35,6 +35,13 @@ export type LocaleOption = {
 
   /** The base URL of this locale's site, resolved against the page URL, e.g. `/repo/ja/`. */
   url: string,
+
+  /**
+   * Marks the default locale. When a page has no translation in the selected locale, the
+   * selector opens the same page in this locale, as the [fallback](https://dotnet.github.io/docfx/docs/locales.html#selecting-a-locale)
+   * of the missing translation.
+   */
+  default?: boolean,
 }
 
 export type IconLink = {
@@ -68,6 +75,10 @@ export type DocfxOptions = {
    * A list of [lunr languages](https://github.com/MihaiValentin/lunr-languages#readme) such as fr, es for full text search:
    * their words are stemmed and their stop words removed. Include `en` for English.
    * Words in other languages are indexed as they are written.
+   *
+   * Chinese (`zh`) is supported without a lunr language pack: the ideographs of a text are
+   * indexed as overlapping pairs of characters, so that a word written inside a longer
+   * word is found.
    */
   lunrLanguages?: string[],
 

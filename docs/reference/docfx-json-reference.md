@@ -264,11 +264,67 @@ All files of the same content [group](#group) are built together, into the outpu
 by `dest`. Any other key of a group, such as `moniker_range`, is applied as metadata to every file
 built in that group, overriding global metadata and being overridden by file metadata.
 
+A group can be marked as the default one with `"default": true`: the pages of the other groups
+are compared against it while building, and the pages missing from a version or locale are
+suggested with the `MissingPages` code. See
+[report missing pages](../docs/versioning.md#report-missing-pages) and
+[report missing translations](../docs/locales.md#report-missing-translations).
+
+The `locale` of a group is the language tag of the pages it builds, e.g. `"en"` or `"zh-CN"`.
+It is recorded in the `groups` section of `manifest.json` and is the source of the locale of
+a version or locale site for everything that needs one.
+
+The `label` of a group is shown for it in the version or locale selector: it is the label
+of the entry of the [generated manifest](../docs/versioning.md#write-the-manifest-from-the-groups).
+Without it, the label of a locale group is its locale and the label of a version group is
+its name.
+
+```json
+"groups": {
+  "ja": { "dest": "ja", "locale": "ja", "label": "日本語" }
+}
+```
+
 See [multiple versions and languages](../docs/versioning.md) for more information.
+
+### `monikerDefinition`
+
+Defines the monikers a documentation set covers, either the path of a JSON moniker definition
+file or the definition inline. [`::: moniker range="..."`](../docs/markdown.md#evaluate-moniker-ranges)
+zones are evaluated against it at build time, so operators like `>=` resolve to the monikers
+they cover:
+
+```json
+{
+  "build": {
+    "monikerDefinition": "monikers.json"
+  }
+}
+```
+
+```json
+{
+  "build": {
+    "monikerDefinition": {
+      "monikers": [
+        { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+        { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+      ]
+    }
+  }
+}
+```
+
+Each moniker has a unique `moniker_name`, and the `product_name` it belongs to with its
+`order`: moniker ranges compare the monikers of the same product, by the order of their
+`order` values (default 0), and monikers of the same order keep the order of the list. A
+definition file holds either the same object or the moniker list directly.
 
 ### `sitemap`
 
-Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file:
+Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file.
+The `baseUrl` is also the base URL of the [`hreflang` alternates](../docs/locales.md#search-engines)
+of the pages that exist in several locales:
 
 ```json
 {
@@ -572,6 +628,14 @@ The folder name for the generated files.
 Assigns the files to a group, files of the same group are built together. The output folder and
 metadata of each group is defined in [`groups`](#groups). See
 [multiple versions and languages](../docs/versioning.md) for more information.
+
+### `fallback`
+
+Marks the mapping as the fallback of a version or locale: its files are the pages of another
+folder, mapped into the output of the group next to the group's own files. The build resolves
+[links between the folders](../docs/links-and-cross-references.md#links-to-mapped-resources)
+and reports the pages that are served untranslated with the `UntranslatedPages` code, see
+[locales](../docs/locales.md#report-pages-served-untranslated).
 
 ### `rootTocPath`
 
