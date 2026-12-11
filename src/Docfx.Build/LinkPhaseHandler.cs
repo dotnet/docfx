@@ -53,11 +53,18 @@ internal class LinkPhaseHandler
                 {
                     Logger.LogDiagnostic($"Processor {hostService.Processor.Name}: Saving...");
                     m.BaseDir = Context.BuildOutputFolder;
-                    if (m.FileAndType.SourceDir != m.FileAndType.DestinationDir)
+
+                    // The routes config maps the output path by the source folder of the
+                    // file, and wins over the src/dest mapping of the files that collected it
+                    if (Context.Routes?.Route((RelativePath)m.File) is { } routed)
+                    {
+                        m.File = routed;
+                    }
+                    else if (m.FileAndType.SourceDir != m.FileAndType.DestinationDir)
                     {
                         m.File = (RelativePath)m.FileAndType.DestinationDir + ((RelativePath)m.File - (RelativePath)m.FileAndType.SourceDir);
                     }
-                    m.File = Path.Combine(Context.VersionFolder ?? string.Empty, m.File);
+                    m.File = Path.Combine(GetVersionFolder(m) ?? string.Empty, m.File);
                     var result = hostService.Processor.Save(m);
                     if (result != null)
                     {
@@ -90,9 +97,18 @@ internal class LinkPhaseHandler
 
         CheckFileLink(model, hostService, result);
         HandleUids(result);
-        RegisterXRefSpec(result);
+        RegisterXRefSpec(result, model);
 
         return GetManifestItem(model, result);
+    }
+
+    /// <summary>
+    /// The output folder of the group the file was collected for, in a one-round build;
+    /// the one of the round, otherwise.
+    /// </summary>
+    private string GetVersionFolder(FileModel model)
+    {
+        return Context.GetFileGroup(model.OriginalFileAndType.File)?.Group?.Destination ?? Context.VersionFolder;
     }
 
     private void CheckFileLink(FileModel model, HostService hostService, SaveResult result)
@@ -110,7 +126,7 @@ internal class LinkPhaseHandler
                         FromFileInDest = model.File,
                         ToFileInSource = ((RelativePath)fileLink).RemoveWorkingFolder().ToString(),
                         FileLinkInSource = path,
-                        GroupInfo = Context.GroupInfo,
+                        GroupInfo = Context.GetFileGroup(model.OriginalFileAndType.File)?.Group ?? Context.GroupInfo,
                         Href = path.UrlEncode()
                     };
 
@@ -147,13 +163,16 @@ internal class LinkPhaseHandler
         }
     }
 
-    private void RegisterXRefSpec(SaveResult result)
+    private void RegisterXRefSpec(SaveResult result, FileModel model)
     {
+        // The monikers the page of the uid covers: the uid applies to the versions of
+        // its page
+        var monikers = Context.ComputeFileMonikers(model.LocalPathFromRoot, model.Content);
         foreach (var spec in result.XRefSpecs)
         {
             if (!string.IsNullOrWhiteSpace(spec?.Uid))
             {
-                Context.RegisterInternalXrefSpec(spec);
+                Context.RegisterXrefSpec(spec, Context.GetFileGroup(model.OriginalFileAndType.File)?.Group?.Name, monikers);
             }
         }
         foreach (var spec in result.ExternalXRefSpecs)
