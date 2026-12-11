@@ -60,8 +60,10 @@ export async function enableSearch() {
   function onSearchQueryInput() {
     query = searchQuery.value
 
-    // Every word of the query must be found, split into words like the indexed text
-    const additiveQuery = lunrQuery(query)
+    // Every word of the query must be found, split into words like the indexed text —
+    // the ideographs of Chinese as pairs of characters, when the search is configured
+    // for it
+    const additiveQuery = lunrQuery(query, lunrLanguages)
     if (additiveQuery === '') {
       document.body.removeAttribute('data-search')
     } else {
