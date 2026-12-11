@@ -101,6 +101,197 @@ public class DocumentBuilderTest : TestBase
     }
 
     [Fact]
+    public void TestBuildWritesPageListsAndSuggestsPagesMissingFromAGroup()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+            // Build a multi-locale site: one group per locale in its own output folder,
+            // with the English group marked as the default
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                CreateGroupParameters("en", ["index.md", "only-en.md"], settings, @default: true),
+                CreateGroupParameters("ja", ["index.md"], settings),
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The page list of each locale holds its pages relative to the locale folder
+            AssertPageList(Path.Combine(_outputFolder, "en", "pages.json"), ["index.html", "only-en.html"]);
+            AssertPageList(Path.Combine(_outputFolder, "ja", "pages.json"), ["index.html"]);
+
+            // The page missing from the ja locale is suggested against the default group
+            var items = Listener.Items.Where(i => i.Code == SuggestionCodes.Versioning.MissingPages).ToList();
+            var suggestion = Assert.Single(items);
+            Assert.Contains("only-en.html", suggestion.Message);
+            Assert.Contains("group 'ja'", suggestion.Message);
+            Assert.Contains("group 'en'", suggestion.Message);
+        }
+        finally
+        {
+            CleanUp();
+        }
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, bool @default = false)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = group,
+                GroupInfo = new GroupInfo { Name = group, Destination = group, Default = @default },
+            };
+        }
+    }
+
+    [Fact]
+    public void TestBuildWritesPageListOfTheSiteRoot()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [CreateFile("index.md", "# Home", _inputFolder)], _inputFolder, ".");
+
+        var parameters = new List<DocumentBuildParameters>
+        {
+            new()
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = new ApplyTemplateSettings(_inputFolder, _outputFolder),
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+            },
+        };
+
+        using var builder = new DocumentBuilder(LoadAssemblies(), []);
+        builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+        // The page list of the files that belong to no group is written to the output root
+        AssertPageList(Path.Combine(_outputFolder, "pages.json"), ["index.html"]);
+    }
+
+    [Fact]
+    public void TestBuildSuggestsPagesServedUntranslatedFromAFallbackFolder()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+            // Build a fallback-folder site: the ja group maps its own folder and the
+            // folder of the default locale, which is declared as the group's fallback
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [CreateFile("ja/index.md", "# Japanese", _inputFolder)], Path.Combine(_inputFolder, "ja"), ".");
+            files.Add(DocumentType.Article, [CreateFile("en/only-en.md", "# Only in English", _inputFolder)], Path.Combine(_inputFolder, "en"), ".");
+
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                new()
+                {
+                    Files = files,
+                    OutputBaseDir = Path.GetFullPath(_outputFolder),
+                    ApplyTemplateSettings = settings,
+                    TemplateManager = new TemplateManager([_templateFolder], null, null),
+                    MaxParallelism = 2,
+                    VersionName = "ja",
+                    VersionDir = "ja",
+                    GroupInfo = new GroupInfo { Name = "ja", Destination = "ja" },
+                    FallbackSourceFolders = [Path.Combine(_inputFolder, "en")],
+                },
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The page list of the group holds the translated and the untranslated pages
+            AssertPageList(Path.Combine(_outputFolder, "ja", "pages.json"), ["index.html", "only-en.html"]);
+
+            // The page from the fallback folder is reported as served untranslated
+            var items = Listener.Items.Where(i => i.Code == SuggestionCodes.Versioning.UntranslatedPages).ToList();
+            var suggestion = Assert.Single(items);
+            Assert.Contains("only-en.html", suggestion.Message);
+            Assert.Contains("group 'ja'", suggestion.Message);
+            Assert.DoesNotContain("index.html", suggestion.Message);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestBuildDoesNotSuggestPagesMissingFromGroupsThatShareAnOutputFolder()
+    {
+        Init();
+        try
+        {
+            CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+            // Two groups that share the output root, next to the default group in its own
+            // output folder: the pages of both root groups form one documentation set
+            var settings = new ApplyTemplateSettings(_inputFolder, _outputFolder);
+            var parameters = new List<DocumentBuildParameters>
+            {
+                CreateGroupParameters("en", ["index.md"], settings, destination: "en", @default: true),
+                CreateGroupParameters("conceptual", ["guide/index.md"], settings, destination: string.Empty),
+                CreateGroupParameters("additional", ["index.md"], settings, destination: string.Empty),
+            };
+
+            using var builder = new DocumentBuilder(LoadAssemblies(), []);
+            builder.Build(parameters, Path.GetFullPath(_outputFolder), TestContext.Current.CancellationToken);
+
+            // The page list of the shared output folder holds the pages of both groups
+            AssertPageList(Path.Combine(_outputFolder, "pages.json"), ["index.html", "guide/index.html"]);
+
+            // No page of the default group is missing: the pages of the two groups of the
+            // output root are compared as one documentation set, and additional provides
+            // the index page that conceptual doesn't have
+            var items = Listener.Items.Where(i => i.Code == SuggestionCodes.Versioning.MissingPages).ToList();
+            Assert.Empty(items);
+        }
+        finally
+        {
+            CleanUp();
+        }
+
+        DocumentBuildParameters CreateGroupParameters(string group, string[] markdownFiles, ApplyTemplateSettings applyTemplateSettings, string destination, bool @default = false)
+        {
+            var files = new FileCollection(Directory.GetCurrentDirectory());
+            files.Add(DocumentType.Article, [.. markdownFiles.Select(file => CreateFile($"{group}/{file}", $"# {group}", _inputFolder))], Path.Combine(_inputFolder, group), ".");
+            return new DocumentBuildParameters
+            {
+                Files = files,
+                OutputBaseDir = Path.GetFullPath(_outputFolder),
+                ApplyTemplateSettings = applyTemplateSettings,
+                TemplateManager = new TemplateManager([_templateFolder], null, null),
+                MaxParallelism = 2,
+                VersionName = group,
+                VersionDir = destination,
+                GroupInfo = new GroupInfo { Name = group, Destination = destination, Default = @default },
+            };
+        }
+    }
+
+    private static void AssertPageList(string path, string[] expectedPages)
+    {
+        Assert.True(File.Exists(path), $"The page list {path} does not exist.");
+        var pages = Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))["pages"].Select(t => (string)t);
+        Assert.Equal(expectedPages.OrderBy(p => p), pages.OrderBy(p => p));
+    }
+
+    [Fact]
     public void TestBuild()
     {
         #region Prepare test data
@@ -798,6 +989,142 @@ exports.getOptions = function (){
         Assert.True(File.Exists(conceptualOutputPath));
         var conceptualWithFileMappingOutputPath = Path.Combine(_outputFolder, versionDir, subDir, Path.ChangeExtension("b.md", RawModelFileExtension));
         Assert.True(File.Exists(conceptualWithFileMappingOutputPath));
+    }
+
+    [Fact]
+    public void TestLinkToAFileFromAnotherFolderMappedToTheSameDestination()
+    {
+        // The folder of a locale takes the pages that it doesn't translate from the folder of the default locale
+        var toc = CreateFile("ja/toc.yml",
+        [
+            "- name: Home",
+            "  href: index.md",
+            "- name: Guide",
+            "  href: guide/intro.md",
+        ], _inputFolder);
+        var home = CreateFile("ja/index.md",
+        [
+            "# Home",
+            "",
+            "[Guide](guide/intro.md)",
+            "![logo](images/logo.png)",
+        ], _inputFolder);
+        var guide = CreateFile("en/guide/intro.md",
+        [
+            "# Guide",
+            "",
+            "Not translated. Back to [Home](../index.md).",
+        ], _inputFolder);
+        var image = CreateFile("en/images/logo.png", string.Empty, _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [toc, home], _inputFolder + "/ja", ".");
+        files.Add(DocumentType.Article, [guide], _inputFolder + "/en", ".");
+        files.Add(DocumentType.Resource, [image], _inputFolder + "/en", ".");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            // The links are resolved to the files that the other folder is generated to
+            Assert.DoesNotContain(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink);
+            var homeHtml = File.ReadAllText(Path.Combine(_outputFolder, "index.html"));
+            Assert.Contains("""<a href="guide/intro.html">Guide</a>""", homeHtml);
+            Assert.Contains("""<img src="images/logo.png" alt="logo">""", homeHtml);
+            Assert.True(File.Exists(Path.Combine(_outputFolder, "images/logo.png")));
+
+            // ...and a page of that folder links back to the translated page
+            Assert.Contains("""<a href="../index.html">Home</a>""", File.ReadAllText(Path.Combine(_outputFolder, "guide/intro.html")));
+
+            var model = JsonUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.raw.json"));
+            Assert.Equal("index.html", model.Items[0].Href);
+            Assert.Equal("guide/intro.html", model.Items[1].Href);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestIncludeATocFromAnotherFolderMappedToTheSameDestination()
+    {
+        // A locale includes the tables of contents of the API reference, which it doesn't translate
+        var toc = CreateFile("ja/toc.yml",
+        [
+            "- name: API",
+            "  tocHref: api/toc.yml",
+            "- name: Reference",
+            "  href: reference/",
+            "- name: Articles",
+            "  href: articles/toc.yml",
+        ], _inputFolder);
+        var apiToc = CreateFile("en/api/toc.yml", ["- name: Intro", "  href: intro.md"], _inputFolder);
+        var intro = CreateFile("en/api/intro.md", "# Intro", _inputFolder);
+        var referenceToc = CreateFile("en/reference/toc.yml", ["- name: Index", "  href: index.md"], _inputFolder);
+        var referenceIndex = CreateFile("en/reference/index.md", "# Reference", _inputFolder);
+        var articlesToc = CreateFile("en/articles/toc.yml", ["- name: Article", "  href: article.md"], _inputFolder);
+        var article = CreateFile("en/articles/article.md", "# Article", _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [toc], _inputFolder + "/ja", ".");
+        files.Add(DocumentType.Article, [apiToc, intro, referenceToc, referenceIndex, articlesToc, article], _inputFolder + "/en", ".");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            Assert.DoesNotContain(Listener.Items, item => item.Code is WarningCodes.Build.InvalidFileLink or WarningCodes.Build.InvalidTocInclude);
+            var model = JsonUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.raw.json"));
+
+            // ...by tocHref, by a folder and by a TOC file: the pages of the other folder are linked
+            Assert.Equal("api/intro.html", model.Items[0].TopicHref);
+            Assert.Equal("reference/index.html", model.Items[1].TopicHref);
+            Assert.Equal("articles/article.html", model.Items[2].Items[0].TopicHref);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestLinkToTheOutputLocationOfAnotherDestinationIsNotResolved()
+    {
+        // A link refers to a source file. The destination of a mapping with another destination names
+        // an output location, which stays InvalidFileLink, as the documentation describes in
+        // "Links to mapped resources"
+        var home = CreateFile("index.md",
+        [
+            "# Home",
+            "",
+            $"![By source path](~/{_inputFolder}/screenshots/logo.png)",
+            "![By output location](~/assets/images/logo.png)",
+        ], _inputFolder);
+        var image = CreateFile("screenshots/logo.png", string.Empty, _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [home], null, null);
+        files.Add(DocumentType.Resource, [image], _inputFolder + "/screenshots", "assets/images");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            Assert.Contains(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink && item.Message.Contains("~/assets/images/logo.png"));
+            Assert.DoesNotContain(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink && item.Message.Contains("screenshots/logo.png") && !item.Message.Contains("assets"));
+            Assert.True(File.Exists(Path.Combine(_outputFolder, "assets/images/logo.png")));
+        }
+        finally
+        {
+            CleanUp();
+        }
     }
 
     private static void AssertMetadataEqual(object expected, object actual)
