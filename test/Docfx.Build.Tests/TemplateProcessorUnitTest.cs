@@ -47,6 +47,33 @@ public class TemplateProcessorUnitTest : TestBase
 
     }
 
+    [Fact]
+    public void TestItemsGeneratedToTheSameFileAreTransformedOneAfterAnother()
+    {
+        CreateFile("index.html.tmpl", "<h1>{{title}}</h1>", _templateFolder);
+
+        var reader = new LocalFileResourceReader(_templateFolder);
+        var context = new DocumentBuildContext(_outputFolder);
+        var processor = new TemplateProcessor(reader, context, 64);
+
+        // In parallel, the items would open index.html at the same time, which fails the build.
+        // Which item is kept is reported by RemoveDuplicateOutputFiles after the templates are applied.
+        var items = Enumerable.Range(0, 32).Select(i => new InternalManifestItem
+        {
+            DocumentType = "index",
+            Extension = "html",
+            FileWithoutExtension = Path.Combine(_outputFolder, "index"),
+            LocalPathFromRoot = $"{i}/index.md",
+            Content = new Dictionary<string, object> { ["title"] = $"Home {i}" },
+        }).ToList();
+
+        var manifest = processor.Process(items, new ApplyTemplateSettings(_inputFolder, _outputFolder));
+
+        Assert.Equal(items.Count, manifest.Count);
+        var html = File.ReadAllText(Path.Combine(_outputFolder, "index.html"));
+        Assert.True(Enumerable.Range(0, items.Count).Any(i => html == $"<h1>Home {i}</h1>"), html);
+    }
+
     private ManifestItem Process(string documentType, string fileName, object content, XRefSpec spec)
     {
         var reader = new LocalFileResourceReader(_templateFolder);

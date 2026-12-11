@@ -52,4 +52,11 @@ public class MarkdownServiceParameters
     public string TemplateDir { get; set; }
     public MarkdownServiceProperties Extensions { get; set; } = new();
     public ImmutableDictionary<string, string> Tokens { get; set; } = ImmutableDictionary<string, string>.Empty;
+
+    /// <summary>
+    /// The definition of the monikers the documentation set covers, used to evaluate
+    /// <c>::: moniker range="..."</c> at build time. Null when no moniker definition is
+    /// configured.
+    /// </summary>
+    public MonikerDefinition MonikerDefinition { get; set; }
 }
