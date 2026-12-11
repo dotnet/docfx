@@ -1,6 +1,7 @@
-﻿// Licensed to the .NET Foundation under one or more agreements.
+// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using Docfx.Common;
 using Docfx.Plugins;
@@ -37,6 +38,15 @@ class SingleDocumentBuilder : IDisposable
 
     public Manifest Build(DocumentBuildParameters parameters, IMarkdownService markdownService, CancellationToken cancellationToken)
     {
+        return Build(parameters, markdownService, cancellationToken, out _);
+    }
+
+    /// <summary>
+    /// Builds one group. <paramref name="xrefSpecMap"/> returns the uids the group defines,
+    /// with the hrefs of their pages, for the groups that are built after it.
+    /// </summary>
+    public Manifest Build(DocumentBuildParameters parameters, IMarkdownService markdownService, CancellationToken cancellationToken, out ConcurrentDictionary<string, XRefSpec> xrefSpecMap)
+    {
         ArgumentNullException.ThrowIfNull(parameters);
 
         if (parameters.OutputBaseDir == null)
@@ -56,6 +66,7 @@ class SingleDocumentBuilder : IDisposable
         Directory.CreateDirectory(parameters.OutputBaseDir);
 
         var context = new DocumentBuildContext(parameters, cancellationToken);
+        context.MonikerDefinition = parameters.MonikerDefinition;
 
         // Start building document...
         var templateProcessor = parameters.TemplateManager?.GetTemplateProcessor(context, parameters.MaxParallelism)
@@ -81,6 +92,19 @@ class SingleDocumentBuilder : IDisposable
                         XRefmap = (string)manifest.Xrefmap
                     }
                 ];
+
+        // The hrefs of the specs are the paths of the source files: the group that defines
+        // them resolves them through its own file map, a group that is built after it
+        // can't - give it the paths of the output files
+        foreach (var spec in context.XRefSpecMap.Values)
+        {
+            if (spec.Href != null && context.FileMap.TryGetValue(spec.Href, out var file))
+            {
+                spec.Href = file;
+            }
+        }
+
+        xrefSpecMap = context.XRefSpecMap;
         return manifest;
     }
 

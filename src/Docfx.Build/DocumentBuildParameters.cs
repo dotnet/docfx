@@ -1,7 +1,9 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
 using Markdig;
 
@@ -28,6 +30,28 @@ public class DocumentBuildParameters
     public int MaxParallelism { get; set; }
 
     public MarkdownServiceProperties MarkdownEngineParameters { get; set; } = new();
+
+    /// <summary>
+    /// The source folders of the fallback mappings of the group, as full paths: the pages of
+    /// the group that are built from them are served untranslated from the default locale,
+    /// and are reported while building.
+    /// </summary>
+    internal List<string> FallbackSourceFolders { get; set; } = [];
+
+    /// <summary>
+    /// The definition of the monikers the documentation set covers, used to evaluate
+    /// <c>::: moniker range="..."</c> at build time. Null when no moniker definition is
+    /// configured.
+    /// </summary>
+    public MonikerDefinition MonikerDefinition { get; set; }
+
+    /// <summary>
+    /// The uids the default group of the build defines, as the fallback of the uids of this
+    /// group: a uid that this group doesn't define resolves to the page of the default
+    /// group, like a page without a translation resolves to the page of the default locale.
+    /// Null for the default group itself and for builds without one.
+    /// </summary>
+    internal ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; set; }
 
     public Func<MarkdownPipelineBuilder, MarkdownPipelineBuilder> ConfigureMarkdig { get; set; }
 
