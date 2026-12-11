@@ -11,6 +11,7 @@ public partial class XmlCommentSummaryTest
     [Theory]
     [InlineData("    ", "Indented")]
     [InlineData("", "Non-indented")]
+    [InlineData("\t", "Tab-Indented")]
     public void Blocks_List_Issue11173(string indent, string description)
     {
         var summary = XmlComment.Parse($"""
@@ -21,6 +22,7 @@ public partial class XmlCommentSummaryTest
             {indent}    <item>see <see cref="T:System.String"/>,</item>
             {indent}    <item>second item.</item>
             {indent}</list>
+            {indent}{description} paragraph with a list:
             </para>
             </summary>
             """).Summary;
@@ -155,6 +157,34 @@ public partial class XmlCommentSummaryTest
     }
 
     [Fact]
+    public void Blocks_NewSeparatorPreservesFollowingTextIndentWithBlankLineAfterInlineElement()
+    {
+        ValidateSummary(
+            """
+            <summary>
+            <para>
+                A list:
+                <list type="bullet"><item>Item.</item></list>
+                Following <see cref="T:System.String"/> text.
+
+                Next paragraph.
+            </para>
+            </summary>
+            """,
+            """
+            <p>
+            A list:
+
+            <ul><li>Item.</li></ul>
+
+                Following <xref href="System.String" data-throw-if-not-resolved="false"></xref> text.
+
+                Next paragraph.
+            </p>
+            """);
+    }
+
+    [Fact]
     public void Blocks_NewSeparatorOnlyChangesTagIndent()
     {
         ValidateSummary(
@@ -169,11 +199,11 @@ public partial class XmlCommentSummaryTest
             """,
             """
             <p>
-                A list:
+            A list:
 
             <ul><li>Item.</li></ul>
 
-                Code();
+            Code();
             </p>
             """);
     }

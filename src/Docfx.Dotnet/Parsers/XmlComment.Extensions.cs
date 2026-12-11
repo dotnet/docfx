@@ -28,7 +28,7 @@ internal partial class XmlComment
                 node.EnsureEmptyLineBefore(node.Parent != elem);
 
             if (node.NeedEmptyLineAfter())
-                node.EnsureEmptyLineAfter();
+                node.EnsureEmptyLineAfter(node.Parent != elem);
         }
 
         return elem.GetInnerXml();
@@ -272,8 +272,8 @@ static file class XNodeExtensions
     public static bool NeedEmptyLineAfter(this XElement node)
         => NeedEmptyLine(node, Direction.After);
 
-    public static void EnsureEmptyLineAfter(this XElement node)
-        => EnsureEmptyLine(node, Direction.After);
+    public static void EnsureEmptyLineAfter(this XElement node, bool nested)
+        => EnsureEmptyLine(node, Direction.After, nested);
 
     private static bool NeedEmptyLine(this XElement node, Direction direction)
     {
@@ -317,8 +317,6 @@ static file class XNodeExtensions
 
             case XText textNode:
                 int count = textNode.CountConsecutiveNewLines(direction, out var insertIndex);
-                var indent = GetIndentToInsert(node, direction);
-
                 var newLineChars = count switch
                 {
                     0 => "\n\n",
@@ -333,12 +331,30 @@ static file class XNodeExtensions
                     return;
                 }
 
-                // A new blank line ends the containing HTML block. Align the nested
-                // tag with its container so its XML indentation cannot become code.
-                if (nested && direction == Direction.Before && !textNode.IsWhitespaceNode())
-                    textNode.Value = textNode.Value[..insertIndex] + newLineChars + GetLineIndent(node.Parent!);
-                else
-                    textNode.Value = textNode.Value.Insert(insertIndex, $"{newLineChars}{indent}");
+                // Align the nested tag and adjacent texts with their container,
+                // so the new blank line does not turn them into a code block.
+                if (nested && !textNode.IsWhitespaceNode())
+                {
+                    var parentIndent = GetLineIndent(node.Parent!);
+                    switch (direction)
+                    {
+                        case Direction.Before:
+                            AlignPrecedingTextToParentIndent(textNode, insertIndex, newLineChars, parentIndent);
+                            return;
+                        case Direction.After:
+                            if (TryGetSingleTrailingParagraphContentStart(textNode, insertIndex, out var contentStart))
+                            {
+                                AlignFollowingTextToParentIndent(textNode, insertIndex, contentStart, newLineChars, parentIndent);
+                                return;
+                            }
+                            break;
+                        default:
+                            break;
+                    }
+                }
+
+                var indent = GetIndentToInsert(node, direction);
+                textNode.Value = textNode.Value.Insert(insertIndex, $"{newLineChars}{indent}");
                 return;
 
             default:
@@ -394,6 +410,81 @@ static file class XNodeExtensions
     private static bool HasEmptyLine(this XText node, Direction direction)
       => node.CountConsecutiveNewLines(direction, out _) >= 2;
 
+    private static bool HasBlankLine(this ReadOnlySpan<char> text, int startIndex = 0)
+    {
+        var index = startIndex;
+        while (true)
+        {
+            var relativeLineEnd = text.Slice(index).IndexOf('\n');
+            if (relativeLineEnd < 0)
+                return false; // Blank line not found
+
+            var lineEnd = index + relativeLineEnd;
+            var nextLineStart = lineEnd + 1;
+            while (nextLineStart < text.Length && HelperMethods.IsIndentChar(text[nextLineStart]))
+                nextLineStart++;
+
+            if (nextLineStart < text.Length && text[nextLineStart] == '\n')
+                return true;
+
+            index = lineEnd + 1;
+        }
+    }
+
+    private static void AlignPrecedingTextToParentIndent(XText textNode, int insertIndex, string newLineChars, string parentIndent)
+    {
+        var prefix = textNode.Value.Substring(0, insertIndex);
+        var lineEnd = prefix.Length;
+        if (lineEnd > 0 && prefix[lineEnd - 1] == '\n')
+            lineEnd--;
+
+        var lineStart = lineEnd == 0 ? 0 : prefix.LastIndexOf('\n', lineEnd - 1) + 1;
+        var contentStart = lineStart;
+        while (contentStart < lineEnd && prefix[contentStart].IsIndentChar())
+            contentStart++;
+
+        textNode.Value =
+            prefix.Substring(0, lineStart) + parentIndent +
+            prefix.Substring(contentStart) + newLineChars + parentIndent;
+    }
+
+    private static void AlignFollowingTextToParentIndent(XText textNode, int insertIndex, int contentStart, string newLineChars, string parentIndent)
+    {
+        var value = textNode.Value;
+        var lineStart = contentStart;
+        while (lineStart > insertIndex && value[lineStart - 1] != '\n')
+            lineStart--;
+
+        textNode.Value =
+            value.Substring(0, insertIndex) + newLineChars +
+            value.Substring(insertIndex, lineStart - insertIndex) + parentIndent +
+            value.Substring(contentStart);
+    }
+
+    private static bool TryGetSingleTrailingParagraphContentStart(XText textNode, int insertIndex, out int contentStart)
+    {
+        var text = textNode.Value;
+        contentStart = insertIndex;
+        while (contentStart < text.Length && (text[contentStart] == '\n' || text[contentStart].IsIndentChar()))
+            contentStart++;
+
+        if (text.HasBlankLine(contentStart))
+            return false;
+
+        // Check sibling nodes after the text node.
+        // If there is a block tag, it means the text node is not a single paragraph.
+        for (var sibling = textNode.NextNode; sibling != null; sibling = sibling.NextNode)
+        {
+            if (sibling is XElement element && element.IsBlockTag())
+                return false;
+
+            if (sibling is XText followingText && followingText.Value.HasBlankLine())
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// Counts consecutive '\n' characters that exist before/after
     /// </summary>
@@ -421,7 +512,7 @@ static file class XNodeExtensions
                 {
                     char c = span[i];
 
-                    if (HelperMethods.IsIndentChar(c))
+                    if (c.IsIndentChar())
                         continue;
 
                     if (c != '\n')
@@ -440,7 +531,7 @@ static file class XNodeExtensions
                 {
                     char c = span[i];
 
-                    if (HelperMethods.IsIndentChar(c))
+                    if (c.IsIndentChar())
                         continue;
 
                     if (c != '\n')
@@ -580,7 +671,7 @@ static file class XNodeExtensions
 // Define helper methods that are shared between extensions.
 static file class HelperMethods
 {
-    public static bool IsIndentChar(char c)
+    public static bool IsIndentChar(this char c)
         => c == ' ' || c == '\t';
 
     public static bool IsWhitespaceNode(this XNode node)
