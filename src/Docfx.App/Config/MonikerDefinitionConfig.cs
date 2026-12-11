@@ -48,15 +48,23 @@ internal class MonikerDefinitionConfig
 
         try
         {
-            // The definition file holds either the model, { "monikers": [ ... ] }, or the moniker list
-            var token = Newtonsoft.Json.Linq.JToken.Parse(File.ReadAllText(path));
-            return token.Type == Newtonsoft.Json.Linq.JTokenType.Array
-                ? new MonikerDefinition { Monikers = token.ToObject<List<Moniker>>() }
-                : token.ToObject<MonikerDefinition>();
+            return Decode(Newtonsoft.Json.Linq.JToken.Parse(File.ReadAllText(path)));
         }
         catch (Exception e)
         {
             throw new DocfxException($"Failed to load the moniker definition file '{FilePath}': {e.Message}");
         }
+    }
+
+    /// <summary>
+    /// Decodes a moniker definition from a JSON token: the moniker list itself, or the
+    /// object that holds it as <c>monikers</c>.
+    /// </summary>
+    internal static MonikerDefinition Decode(Newtonsoft.Json.Linq.JToken token, Newtonsoft.Json.JsonSerializer serializer = null)
+    {
+        serializer ??= Newtonsoft.Json.JsonSerializer.CreateDefault();
+        return token.Type == Newtonsoft.Json.Linq.JTokenType.Array
+            ? new MonikerDefinition { Monikers = token.ToObject<List<Moniker>>(serializer) }
+            : token.ToObject<MonikerDefinition>(serializer);
     }
 }

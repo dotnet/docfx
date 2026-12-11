@@ -275,4 +275,62 @@ Content.
 ";
         TestUtility.VerifyMarkup(source, expected, monikerDefinition: definition);
     }
+
+    [Fact]
+    public void MonikerDefinitionIsEvaluatedAgainWhenItsMonikersChange()
+    {
+        // arrange
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+            ],
+        };
+
+        // act
+        var (monikers, errors) = definition.Evaluate("net-8.0");
+
+        // assert: a moniker the definition doesn't contain
+        Assert.Empty(monikers);
+        Assert.Equal("undefined-moniker", Assert.Single(errors).Code);
+
+        // The monikers assigned again: the definition is evaluated again from them
+        definition.Monikers = [new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 }];
+        (monikers, errors) = definition.Evaluate("net-8.0");
+        Assert.Equal(["net-8.0"], monikers);
+        Assert.Empty(errors);
+
+        // A moniker added to the list
+        definition.Monikers.Add(new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 });
+        (monikers, errors) = definition.Evaluate(">= net-8.0");
+        Assert.Equal(["net-8.0", "net-9.0"], monikers);
+
+        // A moniker removed from the list
+        definition.Monikers.RemoveAt(0);
+        (monikers, errors) = definition.Evaluate("net-8.0");
+        Assert.Empty(monikers);
+        Assert.Equal("undefined-moniker", Assert.Single(errors).Code);
+    }
+
+    [Fact]
+    public void MonikerDefinitionReturnsTheErrorsOfARangeNextToItsMonikers()
+    {
+        // arrange
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-8.0", ProductName = ".NET", Order = 80 },
+                new Moniker { MonikerName = "net-9.0", ProductName = ".NET", Order = 90 },
+            ],
+        };
+
+        // act
+        var (monikers, errors) = definition.Evaluate(">= net-8.0 < net-9.0 || net-7.0");
+
+        // assert: the monikers the valid part covers, and the errors of the rest
+        Assert.Equal(["net-8.0"], monikers);
+        Assert.Equal("undefined-moniker", Assert.Single(errors).Code);
+    }
 }

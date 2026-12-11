@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Runtime.InteropServices;
 using System.Text.Json.Serialization;
 using Newtonsoft.Json;
 
@@ -29,32 +30,47 @@ public class MonikerDefinition
     [JsonPropertyName("monikers")]
     public List<Moniker> Monikers { get; set; } = [];
 
-    private readonly Lazy<MonikerDefinitionIndex> _index;
+    private MonikerDefinitionIndex _index;
+    private Moniker[] _indexedMonikers = [];
 
     /// <summary>
-    /// Initializes a new instance of the <see cref="MonikerDefinition"/> class.
+    /// The lookup structures of the monikers, built at the first evaluation and rebuilt
+    /// whenever the monikers changed since, however they changed: assigned, or added to,
+    /// removed from or replaced in the list.
     /// </summary>
-    public MonikerDefinition()
+    internal MonikerDefinitionIndex Index
     {
-        _index = new(() => new MonikerDefinitionIndex(this), LazyThreadSafetyMode.ExecutionAndPublication);
+        get
+        {
+            var monikers = Monikers ?? [];
+            if (_index == null || !AreSameMonikers(_indexedMonikers, monikers))
+            {
+                _index = new MonikerDefinitionIndex(this);
+                _indexedMonikers = [.. monikers];
+            }
+
+            return _index;
+        }
     }
 
-    internal MonikerDefinitionIndex Index => _index.Value;
-
     /// <summary>
-    /// Evaluates a moniker range, e.g. <c>&gt;= net-8.0 &lt; net-10.0</c>, to the list of
-    /// monikers it covers, in the order of the definition. Returns the errors found in the
-    /// range: unknown monikers and ranges that don't parse. A range that resolves to no
-    /// moniker evaluates to an empty list.
+    /// Evaluates a moniker range, e.g. <c>&gt;= net-8.0 &lt; net-10.0</c>, to the monikers
+    /// it covers, in the order of the definition, and the errors found in the range:
+    /// unknown monikers and ranges that don't parse. A range that resolves to no moniker
+    /// evaluates to an empty list.
     /// </summary>
-    public bool TryEvaluate(string monikerRange, out IReadOnlyList<string> monikers, out IReadOnlyList<MonikerRangeError> errors)
+    public (IReadOnlyList<string> Monikers, IReadOnlyList<MonikerRangeError> Errors) Evaluate(string monikerRange)
     {
-        var errorList = new List<MonikerRangeError>();
-        var expression = MonikerRangeExpression.Parse(monikerRange, errorList);
-        var result = expression?.Evaluate(Index, errorList) ?? [];
-        monikers = Index.Order(result);
-        errors = errorList;
-        return monikers.Count > 0;
+        var errors = new List<MonikerRangeError>();
+        var expression = MonikerRangeExpression.Parse(monikerRange, errors);
+        var result = expression?.Evaluate(Index, errors) ?? [];
+        return (Index.Order(result), errors);
+    }
+
+    private static bool AreSameMonikers(Moniker[] indexed, List<Moniker> monikers)
+    {
+        return indexed.Length == monikers.Count
+            && indexed.AsSpan().SequenceEqual(CollectionsMarshal.AsSpan(monikers), ReferenceEqualityComparer.Instance);
     }
 }
 

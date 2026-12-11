@@ -437,20 +437,33 @@ export type DestinationOptions = {
    * target locale, the same page of the default locale is opened instead.
    */
   defaultEntry?: SiteEntry | null,
-  /** Probes a page URL, `null` when probing is unavailable. Used without a page list. */
+  /** Probes a page URL, `null` when probing is unavailable. Used for the sites that serve no page list. */
   probe?: (url: string) => Promise<boolean | null>,
 }
 
 /**
+ * Finds a page of a version or locale site: the URL to open when the site serves the page
+ * or a page at the same location, `null` when the site is known not to serve it, and
+ * `undefined` when it can't be told.
+ */
+type FindPage = (entry: SiteEntry, pageUrl: string) => Promise<string | null | undefined>
+
+/**
  * Resolves the destination to navigate to when switching from the page `href` to the
- * `target` entry: the same page under the target's URL when the target's page list contains
- * it, otherwise the same page under the default locale's URL, and otherwise the nearest
- * existing page of the target — the index page of the closest ancestor folder —, falling
- * back to the target's home page. Without a page list (e.g. a version built by another
- * tool), the page is probed with a `HEAD` request and the nearest existing ancestor
- * directory is used; when probing is unavailable, the same page is kept, like a plain link
- * to it. The destination is an absolute URL on the target's origin, without query string
- * or fragment.
+ * `target` entry. One set of fallback rules, whether the pages of the target are known from
+ * the page list docfx wrote next to them or are probed one by one:
+ *
+ * 1. the same page under the target's URL, when the target serves it;
+ * 2. for the locale selector, the same page under the default locale's URL, when the target
+ *    doesn't serve the page and the default locale does;
+ * 3. the index page of the closest ancestor folder of the page in the target, the page's
+ *    own folder first and the target's root last;
+ * 4. the home page of the target.
+ *
+ * When the existence of the same page can't be told — e.g. a cross-origin probe the target
+ * server doesn't allow with CORS —, the same page is kept, like a plain link to it; a page
+ * of the fallbacks whose existence can't be told counts as missing. The destination is an
+ * absolute URL on the target's origin, without query string or fragment.
  */
 export async function resolveDestination(current: SiteEntry, target: SiteEntry, href: string, options: DestinationOptions = {}): Promise<string> {
   const home = normalizeUrl(new URL(target.url, href).href)
@@ -459,93 +472,93 @@ export async function resolveDestination(current: SiteEntry, target: SiteEntry, 
     return home
   }
 
-  const pages = options.getPages ? await options.getPages(target) : null
-  if (pages) {
-    const page = pagePath(target, samePage)
-    if (pages.has(page)) {
-      return samePage
+  const find = createPageFinder(options)
+  const found = await find(target, samePage)
+  if (found !== null) {
+    // The same page, or `undefined` when its existence can't be told: the page is kept
+    return found ?? samePage
+  }
+
+  if (options.defaultEntry && options.defaultEntry.url !== target.url) {
+    const defaultPage = resolveEntryUrl(current, options.defaultEntry, href)?.split(/[?#]/)[0]
+    const fallback = defaultPage && await find(options.defaultEntry, defaultPage)
+    if (fallback) {
+      return fallback
     }
-
-    if (options.defaultEntry && options.defaultEntry.url !== target.url) {
-      const defaultPage = await resolvePageInEntry(current, options.defaultEntry, href, options.getPages)
-      if (defaultPage) {
-        return defaultPage
-      }
-    }
-
-    const nearest = nearestPage(pages, page)
-    return nearest ? target.url + nearest : home
   }
 
-  const exists = await (options.probe ?? pageExists)(samePage)
-  if (exists === true) {
-    return samePage
-  }
-  if (exists === false) {
-    // Walk up from the missing page towards the target's home page, treating probes
-    // that can't determine existence as "not found"
-    return walkUpToExisting(home, samePage, async url => (await (options.probe ?? pageExists)(url)) === true)
-  }
-  return samePage
-}
-
-/**
- * Resolves the URL of the same page in the `entry` of the default locale, when that entry's
- * page list contains it. Returns `null` otherwise.
- */
-async function resolvePageInEntry(current: SiteEntry, entry: SiteEntry, href: string, getPages: (entry: SiteEntry) => Promise<Set<string> | null> | undefined): Promise<string | null> {
-  const pageUrl = resolveEntryUrl(current, entry, href)?.split(/[?#]/)[0]
-  if (!pageUrl) {
-    return null
-  }
-  const pages = await getPages?.(entry)
-  return pages?.has(pagePath(entry, pageUrl)) ? pageUrl : null
-}
-
-/**
- * Extracts the path of a page relative to the root of its version or locale site.
- */
-function pagePath(entry: SiteEntry, pageUrl: string): string {
-  return pageUrl.slice(entry.url.length)
-}
-
-/**
- * Finds the nearest existing page of a page list for `page`: the page itself, or the index
- * page of the closest ancestor folder, e.g. `guide/advanced/x.html` falls back to
- * `guide/advanced/index.html`, then `guide/index.html`. Returns `null` when none exists.
- */
-export function nearestPage(pages: Set<string>, page: string): string | null {
-  if (pages.has(page)) {
-    return page
-  }
-  let folder = page.replace(/[^/]*$/, '')
+  // The index page of the closest ancestor folder of the page, up to the target's root
+  let folder = pagePath(target, samePage).replace(/[^/]*$/, '')
   while (true) {
-    const index = folder + 'index.html'
-    if (pages.has(index)) {
+    const index = await find(target, target.url + folder + 'index.html')
+    if (index) {
       return index
     }
     if (folder === '') {
-      return null
+      return home
     }
     folder = folder.replace(/[^/]+\/$/, '')
   }
 }
 
 /**
- * Walks up from `url` towards `base`, returning the first existing ancestor directory of
- * `url`, or `base` when none of them exist.
+ * Finds the pages of a site where its page list says they are, and by probing for the sites
+ * that serve no page list — e.g. a version built by a tool other than docfx.
  */
-export async function walkUpToExisting(base: string, url: string, probe: (url: string) => Promise<boolean>): Promise<string> {
-  let candidate = url.replace(/[^/]*$/, '')
-  while (candidate.length > base.length && candidate.toLowerCase().startsWith(base.toLowerCase())) {
-    if (await probe(candidate)) {
-      return candidate
-    }
-    const parent = candidate.replace(/[^/]+\/$/, '')
-    if (parent.length < base.length || parent === candidate) {
-      break
-    }
-    candidate = parent
+function createPageFinder(options: DestinationOptions): FindPage {
+  const probe = createProbeFinder(options.probe ?? pageExists)
+  if (!options.getPages) {
+    return probe
   }
-  return base || url
+  return async(entry, pageUrl) => {
+    const pages = await options.getPages(entry)
+    return pages ? (pages.has(pagePath(entry, pageUrl)) ? pageUrl : null) : probe(entry, pageUrl)
+  }
+}
+
+/**
+ * Finds the pages of a site by probing them with `HEAD` requests.
+ *
+ * This differs from a page list in one way, on purpose: a page list knows only the
+ * `index.html` files docfx wrote, while a folder of a site built by another tool can serve
+ * its index page under any name. A folder that serves some index page is therefore found
+ * where a page list would hold `<folder>/index.html`.
+ */
+function createProbeFinder(probe: (url: string) => Promise<boolean | null>): FindPage {
+  return async(entry, pageUrl) => {
+    const exists = await probe(pageUrl)
+    if (exists !== false) {
+      return exists === true ? pageUrl : undefined
+    }
+
+    if (!pageUrl.endsWith('/index.html')) {
+      return null
+    }
+    const folder = pageUrl.slice(0, -'index.html'.length)
+    return (await probe(folder)) === true ? folder : null
+  }
+}
+
+/**
+ * Extracts the path of a page relative to the root of its version or locale site, the way
+ * a page list holds it.
+ */
+function pagePath(entry: SiteEntry, pageUrl: string): string {
+  return normalizePagePath(pageUrl.slice(entry.url.length))
+}
+
+/**
+ * Normalizes the path of a page as the browser URL holds it to the path a page list holds:
+ * the URL percent-encodes what the list writes as it is, e.g. `hello%20world.html` for
+ * `hello world.html`, and stands for a folder by its name alone, e.g. `guide/` for the
+ * `guide/index.html` of the list. The page list is looked up with the normalized path.
+ */
+export function normalizePagePath(path: string): string {
+  let page = path
+  try {
+    page = decodeURIComponent(path)
+  } catch {
+    // A malformed escape is kept as it is
+  }
+  return page === '' || page.endsWith('/') ? page + 'index.html' : page
 }

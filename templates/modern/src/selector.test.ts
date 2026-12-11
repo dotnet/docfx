@@ -3,7 +3,7 @@
 
 import test from 'node:test'
 import assert from 'node:assert'
-import { dedupeEntries, findCurrentEntry, findDefaultEntry, findTargetEntry, monikerSectionApplies, normalizeUrl, parseEntries, parseMonikerNames, parseMonikers, parsePages, nearestPage, resolveDestination, resolveEntryUrl, resolveSelectedMoniker, walkUpToExisting, SiteEntry } from './selector'
+import { dedupeEntries, findCurrentEntry, findDefaultEntry, findTargetEntry, monikerSectionApplies, normalizePagePath, normalizeUrl, parseEntries, parseMonikerNames, parseMonikers, parsePages, resolveDestination, resolveEntryUrl, resolveSelectedMoniker, SiteEntry } from './selector'
 
 const manifest = [
   { label: 'main', url: '/repo/main/' },
@@ -186,25 +186,64 @@ test('resolve selected moniker with a declared moniker range', () => {
   assert.strictEqual(resolveSelectedMoniker(monikers, 'net-10.0', 'net-8.0 net-9.0'), 'net-10.0')
 })
 
-test('walk up to existing', async() => {
-  // The locale-preserving walk-up: when a page is missing in the target version,
-  // the nearest existing ancestor is used so that other segments are preserved
-  const exists = new Set(['/repo/main/en/', '/repo/main/', '/repo/'])
-  const probe = url => Promise.resolve(exists.has(url.toLowerCase()))
+test('normalize page path', () => {
+  // The browser URL percent-encodes what the page list writes as it is
+  assert.strictEqual(normalizePagePath('hello%20world.html'), 'hello world.html')
+  assert.strictEqual(normalizePagePath('%E6%97%A5%E6%9C%AC%E8%AA%9E.html'), '日本語.html')
 
-  assert.strictEqual(await walkUpToExisting('/repo/main/', '/repo/main/en/only-en.html', probe), '/repo/main/en/')
-  assert.strictEqual(await walkUpToExisting('/repo/main/', '/repo/main/en/a/b/page.html', probe), '/repo/main/en/')
-  assert.strictEqual(await walkUpToExisting('/repo/main/', '/repo/main/page.html', probe), '/repo/main/')
+  // A malformed escape is kept as it is
+  assert.strictEqual(normalizePagePath('100%.html'), '100%.html')
 
-  // Stops at the target home page when intermediate directories don't exist
-  const sparse = new Set(['/repo/'])
-  assert.strictEqual(await walkUpToExisting('/repo/main/', '/repo/main/en/only-en.html', url => Promise.resolve(sparse.has(url.toLowerCase()))), '/repo/main/')
+  // A folder stands for its index page
+  assert.strictEqual(normalizePagePath('guide/'), 'guide/index.html')
+  assert.strictEqual(normalizePagePath(''), 'index.html')
 
-  // Falls back to the target home page when nothing exists
-  assert.strictEqual(await walkUpToExisting('/repo/main/', '/repo/main/en/only-en.html', () => Promise.resolve(false)), '/repo/main/')
+  // A page is left as it is
+  assert.strictEqual(normalizePagePath('guide/advanced/x.html'), 'guide/advanced/x.html')
+})
 
-  // Query strings and fragments are ignored
-  assert.strictEqual(await walkUpToExisting('/repo/main/', '/repo/main/en/page.html?q=1#x', probe), '/repo/main/en/')
+test('resolve destination by probing walks up to the nearest existing folder', async() => {
+  const current = { label: 'main', url: 'https://example.com/repo/main/' }
+  const target = { label: 'v1.0', url: 'https://example.com/repo/v1.0/' }
+
+  // A site built by another tool can serve the index page of a folder under another
+  // name than `index.html`: its folders are found by probing them as they are
+  const exists = new Set(['/repo/v1.0/en/', '/repo/v1.0/'])
+  const probe = url => Promise.resolve(exists.has(new URL(url).pathname))
+
+  // A page below a folder that exists lands on that folder
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/en/a/b/page.html', { probe }),
+    'https://example.com/repo/v1.0/en/')
+
+  // A page in the root of the version falls back to the home page
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/page.html', { probe }),
+    'https://example.com/repo/v1.0/')
+})
+
+test('resolve destination from the page list follows the pages the browser URL names differently', async() => {
+  const current = entries[0]
+  const target = entries[2]
+  const pages = {
+    [target.url]: new Set(['index.html', 'hello world.html', 'guide/index.html']),
+  }
+
+  // The browser URL percent-encodes the space of the page name the list writes as it is:
+  // the page is found, and the URL is kept as the browser holds it
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/hello%20world.html', { getPages: entry => Promise.resolve(pages[entry.url]) }),
+    'https://example.com/repo/v1.0/hello%20world.html')
+
+  // A folder stands for its index page: the page is found instead of falling back
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/guide/', { getPages: entry => Promise.resolve(pages[entry.url]) }),
+    'https://example.com/repo/v1.0/guide/')
+
+  // The home page is the index page of the version
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/', { getPages: entry => Promise.resolve(pages[entry.url]) }),
+    'https://example.com/repo/v1.0/')
 })
 
 test('parse pages', () => {
@@ -224,27 +263,6 @@ test('parse pages', () => {
   assert.strictEqual(parsePages(null), null)
   assert.strictEqual(parsePages('index.html'), null)
   assert.strictEqual(parsePages({}), null)
-})
-
-test('nearest page', () => {
-  const pages = new Set(['index.html', 'guide/index.html', 'guide/advanced/index.html', 'guide/advanced/x.html'])
-
-  // The page itself
-  assert.strictEqual(nearestPage(pages, 'guide/advanced/x.html'), 'guide/advanced/x.html')
-
-  // The index page of the closest ancestor folder
-  assert.strictEqual(nearestPage(pages, 'guide/advanced/other.html'), 'guide/advanced/index.html')
-  assert.strictEqual(nearestPage(pages, 'guide/other.html'), 'guide/index.html')
-  assert.strictEqual(nearestPage(pages, 'other.html'), 'index.html')
-
-  // A folder URL falls back to the index page of a deeper folder
-  assert.strictEqual(nearestPage(pages, 'guide/advanced/'), 'guide/advanced/index.html')
-
-  // The root index page of the site
-  assert.strictEqual(nearestPage(new Set(['index.html']), 'guide/advanced/x.html'), 'index.html')
-
-  // Nothing exists
-  assert.strictEqual(nearestPage(new Set(), 'guide/advanced/x.html'), null)
 })
 
 test('resolve destination', async() => {
@@ -328,6 +346,36 @@ test('resolve destination from the page list', async() => {
     'https://example.com/repo/v1.0/a.html')
 })
 
+test('resolve destination follows the same fallback rules from page lists and probes', async() => {
+  const current = { label: 'English', url: 'https://example.com/repo/en/' }
+  const target = { label: '日本語', url: 'https://example.com/repo/ja/' }
+  const defaultEntry = { label: 'English', url: 'https://example.com/repo/en/', default: true }
+  const pages = {
+    [current.url]: new Set(['index.html', 'guide/index.html', 'guide/only-en.html']),
+    [target.url]: new Set(['index.html', 'guide/index.html']),
+  }
+  const getPages = entry => Promise.resolve(pages[entry.url] ?? null)
+
+  // The same pages, served by a site that has no page list
+  const served = new Set(Object.entries(pages).flatMap(([url, list]) => [...list].map(page => url + page)))
+  const probe = url => Promise.resolve(served.has(url))
+
+  // The page has no translation in the target locale: by probing as by the page list,
+  // the same page of the default locale is opened
+  const untranslated = 'https://example.com/repo/en/guide/only-en.html'
+  assert.strictEqual(await resolveDestination(current, target, untranslated, { getPages, defaultEntry }), untranslated)
+  assert.strictEqual(await resolveDestination(current, target, untranslated, { probe, defaultEntry }), untranslated)
+
+  // The page exists in neither locale: by probing as by the page list, the index page
+  // of the closest ancestor folder of the target is opened
+  const nowhere = 'https://example.com/repo/en/guide/other.html'
+  assert.strictEqual(await resolveDestination(current, target, nowhere, { getPages, defaultEntry }), 'https://example.com/repo/ja/guide/index.html')
+  assert.strictEqual(await resolveDestination(current, target, nowhere, { probe, defaultEntry }), 'https://example.com/repo/ja/guide/index.html')
+
+  // Without a declared default locale, the nearest page of the target is used
+  assert.strictEqual(await resolveDestination(current, target, untranslated, { probe }), 'https://example.com/repo/ja/guide/index.html')
+})
+
 test('resolve destination falling back to the default locale', async() => {
   const current = { label: 'English', url: 'https://example.com/repo/en/' }
   const target = { label: '日本語', url: 'https://example.com/repo/ja/' }
@@ -361,10 +409,16 @@ test('resolve destination falling back to the default locale', async() => {
     await resolveDestination(current, target, 'https://example.com/repo/en/only-en.html', { getPages, defaultEntry }),
     'https://example.com/repo/ja/index.html')
 
-  // The default locale entry is not verified against its page list when it is not
-  // served: the nearest page of the target is used
+  // When the default locale serves no page list, its page is probed like the page of a
+  // site built without docfx: found, it is opened
+  const getPagesOfTargetOnly = entry => entry === target ? getPages(entry) : Promise.resolve(null)
   pages[current.url] = new Set(['only-en.html'])
   assert.strictEqual(
-    await resolveDestination(current, target, 'https://example.com/repo/en/only-en.html', { getPages: entry => entry === target ? getPages(entry) : Promise.resolve(null), defaultEntry }),
+    await resolveDestination(current, target, 'https://example.com/repo/en/only-en.html', { getPages: getPagesOfTargetOnly, defaultEntry, probe: url => Promise.resolve(url === 'https://example.com/repo/en/only-en.html') }),
+    'https://example.com/repo/en/only-en.html')
+
+  // Missing as probed, the nearest page of the target is used
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/en/only-en.html', { getPages: getPagesOfTargetOnly, defaultEntry, probe: () => Promise.resolve(false) }),
     'https://example.com/repo/ja/index.html')
 })

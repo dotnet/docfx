@@ -1,7 +1,6 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
-using Docfx.MarkdigEngine.Extensions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -46,8 +45,7 @@ internal partial class MonikerDefinitionConfigConverter
             return token.Type switch
             {
                 JTokenType.String => new MonikerDefinitionConfig { FilePath = (string)token },
-                JTokenType.Array => new MonikerDefinitionConfig { Inline = new MonikerDefinition { Monikers = token.ToObject<List<Moniker>>(serializer) } },
-                JTokenType.Object => new MonikerDefinitionConfig { Inline = token.ToObject<MonikerDefinition>(serializer) },
+                JTokenType.Array or JTokenType.Object => new MonikerDefinitionConfig { Inline = MonikerDefinitionConfig.Decode(token, serializer) },
                 _ => throw new JsonSerializationException($"{token.Type} is not a valid moniker definition. Expect the path of a moniker definition file, or the moniker definition itself."),
             };
         }

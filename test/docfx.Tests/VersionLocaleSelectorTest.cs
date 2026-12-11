@@ -545,6 +545,89 @@ public class VersionLocaleSelectorTest : TestBase
     }
 
     [Fact]
+    public async Task LocaleSelectorOpensThePagesOfALocaleBuiltIntoASharedVersionFolder()
+    {
+        var directory = GetRandomFolder();
+
+        // Build one docset per locale into the same site folder, the locales below the
+        // folder of their version
+        var enConfigPath = CreateFile("docfx-en.json", """
+            {
+              "build": {
+                "content": [{ "files": [ "**/*.md" ], "src": "en", "dest": ".", "group": "en" }],
+                "template": [ "default", "modern", "tpl-s" ],
+                "dest": "_site",
+                "groups": {
+                  "en": { "dest": "v1/en", "default": true }
+                }
+              }
+            }
+            """, directory);
+        var jaConfigPath = CreateFile("docfx-ja.json", """
+            {
+              "build": {
+                "content": [{ "files": [ "**/*.md" ], "src": "ja", "dest": ".", "group": "ja" }],
+                "template": [ "default", "modern", "tpl-s" ],
+                "dest": "_site",
+                "groups": {
+                  "ja": { "dest": "v1/ja" }
+                }
+              }
+            }
+            """, directory);
+        CreateFile("tpl-s/public/main.js", "export default { locales: '/site-shared/locales.json' }", directory);
+
+        // A page whose name the browser URL percent-encodes, and a page served as a folder
+        foreach (var locale in new[] { "en", "ja" })
+        {
+            CreateFile($"{locale}/index.md", $"# {locale} home", directory);
+            CreateFile($"{locale}/hello world.md", $"# {locale} page with a space", directory);
+            CreateFile($"{locale}/guide/index.md", $"# {locale} guide", directory);
+        }
+        await Docset.Build(jaConfigPath);
+        await Docset.Build(enConfigPath);
+
+        // The page list of the version folder holds the pages of both builds
+        var site = Path.Combine(directory, "_site");
+        Assert.Equal(
+            ["en/guide/index.html", "en/hello world.html", "en/index.html", "ja/guide/index.html", "ja/hello world.html", "ja/index.html"],
+            Newtonsoft.Json.Linq.JArray.Parse(
+                Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(site, "v1", "pages.json")))["pages"].ToString()).Select(t => (string)t));
+
+        File.WriteAllText(Path.Combine(site, "locales.json"),
+            """
+            [
+              { "label": "English", "url": "/site-shared/v1/en/", "default": true },
+              { "label": "日本語", "url": "/site-shared/v1/ja/" }
+            ]
+            """);
+
+        await BrowserTestServer.RunInBrowserAsync(
+            [
+                ("/site-shared/", site),
+            ],
+            async (page, baseUrl) =>
+            {
+                // The page whose name has a space is found in the page list of the other
+                // locale, although the browser URL encodes the space: the same page opens
+                await page.GotoAsync($"{baseUrl}/site-shared/v1/en/hello%20world.html");
+                await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
+                await page.Locator("nav.navbar .bi-translate").WaitForAsync();
+
+                await OpenDropdown(page, "translate");
+                await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "日本語" }).ClickAsync();
+                await page.WaitForURLAsync("**/site-shared/v1/ja/hello%20world.html");
+
+                // The page served as a folder is found as the index page of the folder
+                await page.GotoAsync($"{baseUrl}/site-shared/v1/ja/guide/");
+                await page.WaitForFunctionAsync("window.docfx && window.docfx.ready === true");
+                await OpenDropdown(page, "translate");
+                await page.Locator(".dropdown-menu.show .dropdown-item").Filter(new() { HasTextString = "English" }).ClickAsync();
+                await page.WaitForFunctionAsync($"window.location.href === '{baseUrl}/site-shared/v1/en/guide/'");
+            });
+    }
+
+    [Fact]
     public async Task MonikerRangesAreEvaluatedAgainstTheMonikerDefinition()
     {
         var directory = GetRandomFolder();

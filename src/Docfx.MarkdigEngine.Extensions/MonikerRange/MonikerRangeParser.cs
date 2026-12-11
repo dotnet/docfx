@@ -197,8 +197,7 @@ public class MonikerRangeParser : BlockParser
 
         (IReadOnlyList<string>, IReadOnlyList<MonikerRangeError>) EvaluateRange(string range)
         {
-            _monikerDefinition.TryEvaluate(range, out var monikers, out var errors);
-            return (monikers, errors);
+            return _monikerDefinition.Evaluate(range);
         }
     }
 }
