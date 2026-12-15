@@ -32,9 +32,27 @@ static class PageListGenerator
 
         var destinations = GetGroupDestinations(manifest);
         var pagesByGroup = GetPagesByGroup(manifest, destinations);
+        AddGroupsWithoutPages(parameters, destinations, pagesByGroup);
 
         WritePageLists(destinations, CollectPageLists(destinations, pagesByGroup));
         SuggestMissingPages(parameters, pagesByGroup);
+    }
+
+    /// <summary>
+    /// Adds the groups of the build that generated no page at all, e.g. a locale without any
+    /// translated page, with the output folder of their destination and no page: they take
+    /// part in the report like the other groups, and get a page list.
+    /// </summary>
+    private static void AddGroupsWithoutPages(
+        IList<DocumentBuildParameters> parameters,
+        Dictionary<string, string> destinations,
+        Dictionary<string, HashSet<string>> pagesByGroup)
+    {
+        foreach (var group in parameters.Select(parameter => parameter.GroupInfo).Where(group => !string.IsNullOrEmpty(group?.Name)))
+        {
+            destinations.TryAdd(group.Name, (group.Destination ?? string.Empty).Replace('\\', '/').TrimEnd('/'));
+            pagesByGroup.TryAdd(group.Name, []);
+        }
     }
 
     /// <summary>
@@ -129,7 +147,14 @@ static class PageListGenerator
         var pageListFolders = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
         foreach (var (group, pages) in pagesByGroup)
         {
-            GetPages(pageListFolders, destinations[group]).UnionWith(pages);
+            var destination = destinations[group];
+
+            // A group that generated no page gives the output root no page list: a build
+            // without pages outside its groups keeps the page list another build wrote there
+            if (destination.Length > 0 || pages.Count > 0)
+            {
+                GetPages(pageListFolders, destination).UnionWith(pages);
+            }
         }
 
         // The groups built without pages take part too: the page lists of the folders above
@@ -176,29 +201,39 @@ static class PageListGenerator
     }
 
     /// <summary>
-    /// Writes the page list of each folder that has pages. The build owns the page list of
-    /// the output folder of its groups: the list is the one of this build. A folder above
-    /// the output folders of several groups — one another build can add groups to —, keeps
-    /// the pages the other builds wrote into it: only the pages of the groups of this build
-    /// below the folder are replaced.
+    /// Writes the page list of each output folder and of each folder above them. The build
+    /// owns the page list of the output folder of its groups: the list is the one of this
+    /// build, written even when it is empty, so that the list of the previous build doesn't
+    /// keep serving pages that no longer exist. A folder above the output folders of
+    /// several groups — one another build can add groups to —, keeps the pages the other
+    /// builds wrote into it: only the pages of the groups of this build below the folder
+    /// are replaced, and an empty list is written only where a list already exists.
     /// </summary>
     private static void WritePageLists(IReadOnlyDictionary<string, string> destinations, Dictionary<string, HashSet<string>> pageListFolders)
     {
         var outputFolders = destinations.Values.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (folder, pages) in pageListFolders)
         {
-            var list = outputFolders.Contains(folder)
-                ? pages
-                : MergeSharedPages(ReadPageList(folder), [.. GetOwnedPrefixes(folder, destinations)], pages);
-            if (list.Count == 0)
+            if (outputFolders.Contains(folder))
             {
+                WritePageList(folder, pages);
                 continue;
             }
 
-            var model = new PageListModel { Pages = [.. list.Order(StringComparer.OrdinalIgnoreCase)] };
-            JsonUtility.Serialize(GetPageListFile(folder), model, indented: true);
-            Logger.LogVerbose($"Page list of {(folder.Length == 0 ? "." : folder)} is written to {PageListFileName} ({model.Pages.Count} pages).");
+            var existing = ReadPageList(folder);
+            var list = MergeSharedPages(existing ?? [], [.. GetOwnedPrefixes(folder, destinations)], pages);
+            if (list.Count > 0 || existing is not null)
+            {
+                WritePageList(folder, list);
+            }
         }
+    }
+
+    private static void WritePageList(string folder, HashSet<string> pages)
+    {
+        var model = new PageListModel { Pages = [.. pages.Order(StringComparer.OrdinalIgnoreCase)] };
+        JsonUtility.Serialize(GetPageListFile(folder), model, indented: true);
+        Logger.LogVerbose($"Page list of {(folder.Length == 0 ? "." : folder)} is written to {PageListFileName} ({model.Pages.Count} pages).");
     }
 
     /// <summary>
@@ -235,15 +270,16 @@ static class PageListGenerator
     }
 
     /// <summary>
-    /// The page list another build wrote into the folder: no pages when the folder has none
-    /// or a page list that can't be read, which the list of this build replaces.
+    /// The page list another build wrote into the folder, or null when the folder has none.
+    /// A page list that can't be read counts as an empty one, which the list of this build
+    /// replaces.
     /// </summary>
     private static HashSet<string> ReadPageList(string folder)
     {
         var file = GetPageListFile(folder);
         if (!EnvironmentContext.FileAbstractLayer.Exists(file))
         {
-            return [];
+            return null;
         }
 
         try

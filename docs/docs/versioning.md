@@ -101,11 +101,13 @@ Group metadata is also recorded in the `groups` section of `manifest.json`, and 
 Every build writes the list of the pages it generated next to them, as a `pages.json` file in
 the output folder of each group and of the site root. The [version selector](#configure-the-version-selector)
 reads these page lists to know which page exists in which version, instead of requesting each
-page.
+page. The list of a group is written even when the group generated no page, as an empty list,
+so that a previous build's pages are not served any more.
 
 Mark the default group with `"default": true` to have the build compare the pages of the other
 groups against it, and report the pages missing from a version as a build suggestion with the
-code `MissingPages`:
+code `MissingPages`. A version that generated no page at all is reported as missing every page
+of the default group:
 
 ```json
 {

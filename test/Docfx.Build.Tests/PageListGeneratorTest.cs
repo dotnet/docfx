@@ -3,6 +3,7 @@
 
 using System.Reflection;
 using Docfx.Build.ManagedReference;
+using Docfx.Common;
 using Docfx.Plugins;
 using Docfx.Tests.Common;
 using Xunit;
@@ -84,6 +85,22 @@ public class PageListGeneratorTest : TestBase
     }
 
     [Fact]
+    public void TestAGroupWithoutPagesGivesTheOutputRootNoPageList()
+    {
+        // arrange: a group without pages is built into the output root
+        var destinations = Destinations(("en", "v1/en"), ("additional", ""));
+        var pagesByGroup = PagesByGroup(("en", ["index.html"]), ("additional", []));
+
+        // act
+        var pageLists = PageListGenerator.CollectPageLists(destinations, pagesByGroup);
+
+        // assert: a build without pages outside its groups keeps the page list of the
+        // output root another build wrote
+        Assert.False(pageLists.ContainsKey(string.Empty));
+        Assert.Equal(["en/index.html"], pageLists["v1"].Order());
+    }
+
+    [Fact]
     public void TestSharedPageListKeepsThePagesOfTheGroupsOfOtherBuilds()
     {
         // arrange: the list a build of the English locale wrote into the version folder,
@@ -111,8 +128,8 @@ public class PageListGeneratorTest : TestBase
         CreateFile("v1/en/only-en.md", "# Only in English", _inputFolder);
         CreateFile("v1/ja/index.md", "# Japanese home", _inputFolder);
         CreateFile("v1/ja/old.md", "# To be removed", _inputFolder);
-        Build(("en", "v1/en"));
-        Build(("ja", "v1/ja"));
+        Build(("en", "v1/en", false));
+        Build(("ja", "v1/ja", false));
 
         // The page list of the version folder holds the pages of both builds
         AssertPageList(Path.Combine(_outputFolder, "v1", "pages.json"), ["en/index.html", "en/only-en.html", "ja/index.html", "ja/old.html"]);
@@ -122,10 +139,73 @@ public class PageListGeneratorTest : TestBase
         // Building a locale again replaces only its own pages in the shared list
         File.Delete(Path.Combine(_inputFolder, "v1", "ja", "old.md"));
         CreateFile("v1/ja/new.md", "# Added", _inputFolder);
-        Build(("ja", "v1/ja"));
+        Build(("ja", "v1/ja", false));
 
         AssertPageList(Path.Combine(_outputFolder, "v1", "pages.json"), ["en/index.html", "en/only-en.html", "ja/index.html", "ja/new.html"]);
         AssertPageList(Path.Combine(_outputFolder, "v1", "ja", "pages.json"), ["index.html", "new.html"]);
+    }
+
+    [Fact]
+    public void TestBuildReportsAGroupThatGeneratedNoPage()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+        // The Japanese locale is built, but generates no page: its only file is a resource
+        CreateFile("v1/en/index.md", "# English home", _inputFolder);
+        CreateFile("v1/en/only-en.md", "# Only in English", _inputFolder);
+        CreateFile("v1/ja/logo.png", "\u0089PNG", _inputFolder);
+
+        using var listener = new TestLoggerListener();
+        Logger.RegisterListener(listener);
+        try
+        {
+            Build(("en", "v1/en", true), ("ja", "v1/ja", false));
+        }
+        finally
+        {
+            Logger.UnregisterListener(listener);
+        }
+
+        // The locale is reported as missing every page of the default group
+        var suggestion = Assert.Single(listener.Items, item => item.Code == SuggestionCodes.Versioning.MissingPages);
+        Assert.Contains("group 'ja'", suggestion.Message);
+        Assert.Contains("index.html", suggestion.Message);
+        Assert.Contains("only-en.html", suggestion.Message);
+
+        // Its page list is written, empty, so that the selectors don't serve stale pages
+        AssertPageList(Path.Combine(_outputFolder, "v1", "ja", "pages.json"), []);
+        AssertPageList(Path.Combine(_outputFolder, "v1", "pages.json"), ["en/index.html", "en/only-en.html"]);
+    }
+
+    [Fact]
+    public void TestBuildWritesAnEmptyPageListWhenAGroupNoLongerHasPages()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+        CreateFile("v1/en/index.md", "# English home", _inputFolder);
+        CreateFile("v1/ja/index.md", "# Japanese home", _inputFolder);
+        CreateFile("v1/ja/old.md", "# To be removed", _inputFolder);
+        Build(("en", "v1/en", true), ("ja", "v1/ja", false));
+        AssertPageList(Path.Combine(_outputFolder, "v1", "ja", "pages.json"), ["index.html", "old.html"]);
+
+        // The Japanese locale loses its pages on the next build: only a resource is left.
+        // A group built into the output root without pages takes part in the build, and
+        // another build wrote the page list of the output root
+        File.Delete(Path.Combine(_inputFolder, "v1", "ja", "index.md"));
+        File.Delete(Path.Combine(_inputFolder, "v1", "ja", "old.md"));
+        CreateFile("v1/ja/logo.png", "\u0089PNG", _inputFolder);
+        Directory.CreateDirectory(_outputFolder);
+        File.WriteAllText(Path.Combine(_outputFolder, "pages.json"), """{"pages":["index.html"]}""");
+
+        Build(("en", "v1/en", true), ("ja", "v1/ja", false), ("additional", "", false));
+
+        // The page lists of the locale hold none of its pages of the previous build
+        AssertPageList(Path.Combine(_outputFolder, "v1", "ja", "pages.json"), []);
+        AssertPageList(Path.Combine(_outputFolder, "v1", "pages.json"), ["en/index.html"]);
+
+        // The page list of the output root is the one the other build wrote
+        Assert.Equal(["index.html"], Newtonsoft.Json.Linq.JArray.Parse(
+            Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "pages.json")))["pages"].ToString()).Select(t => (string)t));
     }
 
     private static Dictionary<string, string> Destinations(params (string Group, string Destination)[] groups)
@@ -148,7 +228,11 @@ public class PageListGeneratorTest : TestBase
         return result;
     }
 
-    private void Build(params (string Group, string Destination)[] groups)
+    /// <summary>
+    /// Builds one docset per group into the same output folder, with the files of the
+    /// folder <c>v1/&lt;group&gt;</c> of the input, or none when the folder has no file.
+    /// </summary>
+    private void Build(params (string Group, string Destination, bool Default)[] groups)
     {
         var parameters = groups.Select(group => new DocumentBuildParameters
         {
@@ -159,7 +243,7 @@ public class PageListGeneratorTest : TestBase
             MaxParallelism = 2,
             VersionName = group.Group,
             VersionDir = group.Destination,
-            GroupInfo = new GroupInfo { Name = group.Group, Destination = group.Destination },
+            GroupInfo = new GroupInfo { Name = group.Group, Destination = group.Destination, Default = group.Default },
         }).ToList();
 
         using var builder = new DocumentBuilder(LoadAssemblies(), []);
@@ -168,11 +252,20 @@ public class PageListGeneratorTest : TestBase
 
     private FileCollection Files(string group)
     {
-        var folder = Path.Combine(_inputFolder, "v1", group);
         var files = new FileCollection(Directory.GetCurrentDirectory());
-        files.Add(DocumentType.Article, Directory.GetFiles(folder, "*.md"), folder, ".");
+        var folder = Path.Combine(_inputFolder, "v1", group);
+        if (Directory.Exists(folder))
+        {
+            var groupFiles = Directory.GetFiles(folder);
+            files.Add(DocumentType.Article, [.. groupFiles.Where(IsMarkdown)], folder, ".");
+
+            // The other files are resources, which generate no page
+            files.Add(DocumentType.Resource, [.. groupFiles.Where(file => !IsMarkdown(file))]);
+        }
         return files;
     }
+
+    private static bool IsMarkdown(string file) => file.EndsWith(".md", StringComparison.OrdinalIgnoreCase);
 
     private static void AssertPageList(string path, string[] expectedPages)
     {

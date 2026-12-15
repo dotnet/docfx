@@ -122,7 +122,8 @@ folders.
 
 Mark the default locale's group with `"default": true` to have the build compare the pages
 of the other locale groups against it, and report the pages missing a translation as a
-build suggestion with the code `MissingPages`:
+build suggestion with the code `MissingPages`. A locale that generated no translated page at
+all is reported as missing every page of the default locale:
 
 ```json
 {

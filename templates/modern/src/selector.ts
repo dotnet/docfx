@@ -487,17 +487,26 @@ export async function resolveDestination(current: SiteEntry, target: SiteEntry, 
     }
   }
 
-  // The index page of the closest ancestor folder of the page, up to the target's root
-  let folder = pagePath(target, samePage).replace(/[^/]*$/, '')
+  // The index page of the closest ancestor folder of the page, up to the target's root.
+  // The folders are taken from the path of the URL as the browser holds it, still
+  // percent-encoded, so that the URL of the index page is valid: a decoded `C%23` would
+  // end the path at what the browser reads as a fragment. Only the lookup in a page list
+  // decodes the path.
+  let folder = samePage.slice(target.url.length).replace(/[^/]*$/, '')
   while (true) {
     const index = await find(target, target.url + folder + 'index.html')
     if (index) {
       return index
     }
-    if (folder === '') {
+
+    // The folder above is the path up to its last segment, even an empty one as in `a//`,
+    // so that the walk always gets shorter
+    const parent = folder.replace(/[^/]*\/$/, '')
+    if (parent === folder) {
+      // The index page of the root was the last one to try
       return home
     }
-    folder = folder.replace(/[^/]+\/$/, '')
+    folder = parent
   }
 }
 

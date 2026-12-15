@@ -21,7 +21,7 @@ internal sealed class MonikerDefinitionIndex
         // same order keep the order of the definition. Monikers without a product are
         // compared as one sequence.
         _productMonikers = monikers
-            .GroupBy(m => m.ProductName ?? string.Empty)
+            .GroupBy(m => m.ProductName ?? string.Empty, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => g.OrderBy(m => m.Order ?? 0).ToList(), StringComparer.OrdinalIgnoreCase);
 
         _order = new(StringComparer.OrdinalIgnoreCase);

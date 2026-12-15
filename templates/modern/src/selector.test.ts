@@ -376,6 +376,57 @@ test('resolve destination follows the same fallback rules from page lists and pr
   assert.strictEqual(await resolveDestination(current, target, untranslated, { probe }), 'https://example.com/repo/ja/guide/index.html')
 })
 
+test('resolve destination keeps the URL encoded when it walks up to the index page of a folder', async() => {
+  const current = entries[0]
+  const target = entries[2]
+
+  // A page list holds the names of the pages as they are written, e.g. the folder `C#`
+  const pages = { [target.url]: new Set(['index.html', 'C#/index.html', 'C#/topic.html']) }
+  const getPages = entry => Promise.resolve(pages[entry.url] ?? null)
+
+  // The page is found by the decoded path, and the URL the browser holds is kept
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/C%23/topic.html', { getPages }),
+    'https://example.com/repo/v1.0/C%23/topic.html')
+
+  // The page is missing in the target: the index page of its folder is opened with the URL
+  // still percent-encoded. A decoded `C#` would end the path at what the browser reads as
+  // a fragment.
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/C%23/other.html', { getPages }),
+    'https://example.com/repo/v1.0/C%23/index.html')
+
+  // A folder URL falls back to the index page of the folder, or of the folder above it
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/C%23/', { getPages }),
+    'https://example.com/repo/v1.0/C%23/')
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/other%20folder/', { getPages }),
+    'https://example.com/repo/v1.0/index.html')
+
+  // The same by probing: the folder of an index page is probed under its encoded name
+  const served = new Set(['https://example.com/repo/v1.0/C%23/'])
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/C%23/other.html', { probe: url => Promise.resolve(served.has(url)) }),
+    'https://example.com/repo/v1.0/C%23/')
+})
+
+test('resolve destination walks up from a path with an empty segment', async() => {
+  const current = entries[0]
+  const target = entries[2]
+
+  // `a//page.html`: the walk gets shorter at every step, also over the empty segment, and
+  // ends at the home page when no index page exists
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/a//page.html', { probe: () => Promise.resolve(false) }),
+    'https://example.com/repo/v1.0/')
+
+  // The index page of the folder above the empty segment is found
+  assert.strictEqual(
+    await resolveDestination(current, target, 'https://example.com/repo/main/a//page.html', { getPages: entry => Promise.resolve(new Set(['a/index.html'])) }),
+    'https://example.com/repo/v1.0/a/index.html')
+})
+
 test('resolve destination falling back to the default locale', async() => {
   const current = { label: 'English', url: 'https://example.com/repo/en/' }
   const target = { label: '日本語', url: 'https://example.com/repo/ja/' }

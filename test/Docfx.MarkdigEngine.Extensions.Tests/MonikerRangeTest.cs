@@ -314,6 +314,27 @@ Content.
     }
 
     [Fact]
+    public void MonikerDefinitionComparesProductNamesWithoutCase()
+    {
+        // arrange: the same product, spelled with another case
+        var definition = new MonikerDefinition
+        {
+            Monikers =
+            [
+                new Moniker { MonikerName = "net-7.0", ProductName = ".NET", Order = 70 },
+                new Moniker { MonikerName = "net-8.0", ProductName = ".Net", Order = 80 },
+            ],
+        };
+
+        // act
+        var (monikers, errors) = definition.Evaluate(">= net-7.0");
+
+        // assert: the monikers belong to one product, compared without case
+        Assert.Equal(["net-7.0", "net-8.0"], monikers);
+        Assert.Empty(errors);
+    }
+
+    [Fact]
     public void MonikerDefinitionReturnsTheErrorsOfARangeNextToItsMonikers()
     {
         // arrange
