@@ -50,14 +50,16 @@ static class PageListGenerator
     {
         foreach (var group in parameters.Select(parameter => parameter.GroupInfo).Where(group => !string.IsNullOrEmpty(group?.Name)))
         {
-            destinations.TryAdd(group.Name, (group.Destination ?? string.Empty).Replace('\\', '/').TrimEnd('/'));
+            destinations.TryAdd(group.Name, NormalizePath(group.Destination));
             pagesByGroup.TryAdd(group.Name, []);
         }
     }
 
     /// <summary>
     /// The output folder of every group of the build, relative to the output folder of the
-    /// build and with `/` separators. The files of the group are written below that folder.
+    /// build, as a normalized path: the groups whose destinations name the same folder,
+    /// e.g. <c>.</c> and an omitted destination, get the same one. The files of the group
+    /// are written below that folder.
     /// </summary>
     private static Dictionary<string, string> GetGroupDestinations(Manifest manifest)
     {
@@ -71,7 +73,7 @@ static class PageListGenerator
         {
             if (group?.Name != null)
             {
-                result[group.Name] = (group.Destination ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+                result[group.Name] = NormalizePath(group.Destination);
             }
         }
 
@@ -116,11 +118,15 @@ static class PageListGenerator
 
     /// <summary>
     /// The page an output file writes into an output folder, relative to that folder, or
-    /// null when the file is not an <c>.html</c> page of the folder.
+    /// null when the file is not an <c>.html</c> page of the folder. Both paths are
+    /// normalized first: the output files of a group declared with <c>dest: "."</c> are
+    /// written as <c>./index.html</c>, the ones of a group declared with <c>dest: "./fr"</c>
+    /// as <c>./fr/index.html</c>.
     /// </summary>
     private static string GetPage(string relativePath, string destination)
     {
-        relativePath = relativePath?.Replace('\\', '/');
+        relativePath = NormalizePath(relativePath);
+        destination = NormalizePath(destination);
         if (string.IsNullOrEmpty(relativePath) || !relativePath.EndsWith(HtmlExtension, StringComparison.OrdinalIgnoreCase))
         {
             return null;
@@ -129,6 +135,18 @@ static class PageListGenerator
         return destination.Length == 0 || (relativePath.Length > destination.Length + 1 && relativePath.StartsWith(destination + "/", StringComparison.OrdinalIgnoreCase))
             ? relativePath[(destination.Length == 0 ? 0 : destination.Length + 1)..]
             : null;
+    }
+
+    /// <summary>
+    /// A path the way the build names the same folder one way: <c>.</c>, <c>./</c> and an
+    /// empty path are the output folder of the build, and <c>.\fr</c>, <c>./fr/</c> and
+    /// <c>fr</c> are the same folder below it. A path that is not a relative one is kept as
+    /// it is.
+    /// </summary>
+    private static string NormalizePath(string path)
+    {
+        var normalized = (path ?? string.Empty).Replace('\\', '/').TrimEnd('/');
+        return RelativePath.TryParse(normalized)?.ToString() ?? normalized;
     }
 
     /// <summary>

@@ -208,6 +208,36 @@ public class PageListGeneratorTest : TestBase
             Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(Path.Combine(_outputFolder, "pages.json")))["pages"].ToString()).Select(t => (string)t));
     }
 
+    [Fact]
+    public void TestGroupsWhoseDestinationsNameTheSameFolderShareTheirPageList()
+    {
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+
+        // The destinations name folders in more than one way: `.` and no destination both
+        // name the output root, `./fr` and `fr/` the same folder below it
+        CreateFile("v1/en/index.md", "# English home", _inputFolder);
+        CreateFile("v1/en/only-en.md", "# Only in English", _inputFolder);
+        CreateFile("v1/additional/extra.md", "# Additional docs", _inputFolder);
+        CreateFile("v1/fr/index.md", "# French home", _inputFolder);
+        CreateFile("v1/france/only-fr.md", "# Only in French", _inputFolder);
+
+        Build(("en", ".", true), ("additional", string.Empty, false), ("fr", "./fr", false), ("france", "fr/", false));
+
+        // The page list of the output root holds the pages of both groups built into it,
+        // instead of the list of one overwriting the list of the other
+        AssertPageList(Path.Combine(_outputFolder, "pages.json"), ["extra.html", "index.html", "only-en.html"]);
+
+        // The same for the folder the two French groups are built into
+        AssertPageList(Path.Combine(_outputFolder, "fr", "pages.json"), ["index.html", "only-fr.html"]);
+
+        // Each folder has one page list
+        Assert.Equal(
+            new[] { Path.Combine("fr", "pages.json"), "pages.json" },
+            Directory.GetFiles(_outputFolder, "pages.json", SearchOption.AllDirectories)
+                .Select(path => Path.GetRelativePath(_outputFolder, path))
+                .OrderBy(path => path, StringComparer.OrdinalIgnoreCase));
+    }
+
     private static Dictionary<string, string> Destinations(params (string Group, string Destination)[] groups)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
