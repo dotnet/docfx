@@ -16,6 +16,13 @@ public class ManifestGroupInfo
     [JsonPropertyName("dest")]
     public string Destination { get; set; }
 
+    /// <summary>
+    /// The locale of the group, as a language tag like `en` or `zh-CN`.
+    /// </summary>
+    [JsonProperty("locale")]
+    [JsonPropertyName("locale")]
+    public string Locale { get; set; }
+
     [JsonProperty("xrefmap")]
     [JsonPropertyName("xrefmap")]
     public string XRefmap { get; set; }
@@ -36,6 +43,7 @@ public class ManifestGroupInfo
 
         Name = groupInfo.Name;
         Destination = groupInfo.Destination;
+        Locale = groupInfo.Locale;
         Metadata = groupInfo.Metadata;
     }
 }
