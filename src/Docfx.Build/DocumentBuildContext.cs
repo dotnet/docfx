@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
 using Docfx.Exceptions;
+using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
 
 namespace Docfx.Build.Engine;
@@ -25,6 +26,7 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         AllSourceFiles = GetAllSourceFiles(parameters.Files.EnumerateFiles());
         GroupInfo = parameters.GroupInfo;
         MaxParallelism = parameters.MaxParallelism;
+        FallbackXRefSpecs = parameters.FallbackXRefSpecs;
 
         if (parameters.XRefMaps.Length > 0)
         {
@@ -123,6 +125,37 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     public ConcurrentDictionary<string, string> FileMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
     public ConcurrentDictionary<string, XRefSpec> XRefSpecMap { get; } = new();
+
+    /// <summary>
+    /// The uids the default group of the build defines, as the fallback of the uids of this
+    /// group: a uid that this group doesn't define resolves to the page of the default
+    /// group. Null for the default group itself and for builds without one.
+    /// </summary>
+    public ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; }
+
+    /// <summary>
+    /// The monikers the pages of the build cover, by file key: the union of the monikers
+    /// their moniker zones evaluate to.
+    /// </summary>
+    public ConcurrentDictionary<string, List<string>> FileMonikers { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
+
+    /// <summary>
+    /// The definition of the monikers the documentation set covers. Null when no moniker
+    /// definition is configured.
+    /// </summary>
+    public MonikerDefinition MonikerDefinition { get; set; }
+
+    /// <summary>
+    /// The <c>monikerRange</c> map of the build, its ranges evaluated against the
+    /// definition: the monikers a file covers, by its path. Null when no map is configured.
+    /// </summary>
+    internal MonikerRangeMap MonikerRangeMap { get; set; }
+
+    /// <summary>
+    /// The <c>routes</c> map of the build: where a file is published, by where it comes
+    /// from. Null when no route is configured.
+    /// </summary>
+    internal Routes Routes { get; set; }
 
     public ConcurrentDictionary<string, HashSet<string>> TocMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
@@ -265,13 +298,38 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         {
             throw new ArgumentException("Key cannot be empty.", nameof(key));
         }
-        return FileMap.GetValueOrDefault(key);
+
+        var filePath = FileMap.GetValueOrDefault(key);
+        if (filePath != null)
+        {
+            return filePath;
+        }
+
+        // A file from another folder is registered under the path it has there, while its output
+        // file is registered under its own path
+        if (AllSourceFiles.TryGetValue(key, out var file))
+        {
+            return FileMap.GetValueOrDefault(((RelativePath)file.File).GetPathFromWorkingFolder());
+        }
+
+        return null;
     }
 
     // TODO: use this method instead of directly accessing FileMap
     public void SetFilePath(string key, string filePath)
     {
         FileMap[key] = filePath;
+    }
+
+    /// <summary>
+    /// The monikers the page covers, from the moniker zones of its content, evaluated
+    /// against the moniker definition of the build: null when the page has no zones, and
+    /// an empty list when it has zones but every one of them is dropped — the page covers
+    /// no moniker and shows only its content outside the zones.
+    /// </summary>
+    public IReadOnlyList<string> GetFileMonikers(string key)
+    {
+        return key == null ? null : FileMonikers.GetValueOrDefault(key);
     }
 
     public string UpdateHref(string href)
@@ -388,6 +446,13 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
             return xref;
         }
 
+        // A uid that no page of this group defines resolves from the default group, the
+        // source the closest to this documentation set, before the external xref maps
+        if (FallbackXRefSpecs != null && FallbackXRefSpecs.TryGetValue(uid, out xref))
+        {
+            return xref;
+        }
+
         if (ExternalXRefSpec.TryGetValue(uid, out xref))
         {
             return xref;
@@ -499,7 +564,41 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
             }
             dict[path] = item;
         }
+        AddFilesFromOtherFolders(dict);
         return dict.ToImmutableDictionary(FilePathComparer.OSPlatformSensitiveStringComparer);
+    }
+
+    /// <summary>
+    /// Registers every file also under the path it would have in the other source folders that are
+    /// mapped to the same destination, as long as no file has that path. A link is resolved from the
+    /// folder of the file that contains it, so this makes the files of another folder reachable,
+    /// e.g. the pages that a locale doesn't translate come from the folder of the default locale.
+    /// </summary>
+    private static void AddFilesFromOtherFolders(Dictionary<string, FileAndType> sourceFiles)
+    {
+        var files = sourceFiles.Values.Where(f => f.Type != DocumentType.Overwrite).ToArray();
+
+        // The source folders that each destination is mapped from
+        var sources = files
+            .GroupBy(f => (RelativePath)f.DestinationDir)
+            .ToDictionary(group => group.Key, group => group.Select(f => f.SourceDir).Distinct().ToArray());
+        if (sources.Values.All(folders => folders.Length <= 1))
+        {
+            return;
+        }
+
+        foreach (var file in files)
+        {
+            // The path of the file from its source folder is also its path from the destination
+            var pathFromDestination = (RelativePath)file.File - (RelativePath)file.SourceDir;
+            foreach (var source in sources[(RelativePath)file.DestinationDir])
+            {
+                if (source != file.SourceDir)
+                {
+                    sourceFiles.TryAdd(((RelativePath)source + pathFromDestination).GetPathFromWorkingFolder(), file);
+                }
+            }
+        }
     }
 
     private static XRefSpec GetExternalReference(ExternalReferencePackageCollection externalReferences, string uid)
