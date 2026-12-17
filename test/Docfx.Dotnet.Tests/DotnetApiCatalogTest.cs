@@ -110,14 +110,44 @@ public class DotnetApiCatalogTest : TestBase
             uidRegex: .*
         """, _inputFolder);
 
-    private Task GenerateMetadata(string inputFile, string filterFile = null, bool includePrivateMembers = false)
+    [Fact]
+    public async Task ApiPageDescriptionResolvesSeeCrefText()
+    {
+        var inputFile = CreateFile("input.cs", """
+            namespace Sample
+            {
+                /// <summary>Creates a <see cref="ConsoleApp"/>.</summary>
+                public class ConsoleAppBuilder { }
+
+                /// <summary>A console app.</summary>
+                public class ConsoleApp { }
+
+                /// <summary>Uses <see cref="ConsoleApp">custom text</see> and <see cref="System.Text.StringBuilder"/>.</summary>
+                public class Other { }
+            }
+            """, _inputFolder);
+
+        await GenerateMetadata(inputFile, outputFormat: MetadataOutputFormat.ApiPage);
+
+        var builderYaml = File.ReadAllText(Path.Combine(_outputFolder, "Sample.ConsoleAppBuilder.yml"));
+        Assert.Contains("Creates a ConsoleApp.", builderYaml);
+
+        var otherYaml = File.ReadAllText(Path.Combine(_outputFolder, "Sample.Other.yml"));
+        Assert.Contains("Uses custom text and StringBuilder.", otherYaml);
+    }
+
+    private Task GenerateMetadata(
+        string inputFile,
+        string filterFile = null,
+        bool includePrivateMembers = false,
+        MetadataOutputFormat outputFormat = MetadataOutputFormat.Mref)
     {
         return DotnetApiCatalog.Exec(
             new(new MetadataJsonItemConfig
             {
                 Src = new(new FileMappingItem(inputFile)),
                 Dest = _outputFolder,
-                OutputFormat = MetadataOutputFormat.Mref,
+                OutputFormat = outputFormat,
                 Filter = filterFile,
                 IncludePrivateMembers = includePrivateMembers,
                 DisableGitFeatures = true,

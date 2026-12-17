@@ -37,10 +37,53 @@ exports.transform = function (model) {
   }
 
   if (model.summary && !model.description) {
-    model.description = model.summary.replace(/<.*?>/gi, '').replace(/(\r\n|\n|\r)/gm, ' ').trim();
+    model.description = stripHtml(model.summary).replace(/(\r\n|\n|\r)/gm, ' ').trim();
   }
 
   return model;
+}
+
+function stripHtml(html) {
+  return html
+    .replace(/<xref\b([^>]*)>([\s\S]*?)<\/xref>/gi, function (_, attributes, inner) {
+      return getXrefDisplayText(attributes, inner);
+    })
+    .replace(/<[^>]+>/g, '');
+}
+
+function getXrefDisplayText(attributes, inner) {
+  if (inner && inner.trim()) return inner;
+
+  var match = /(?:^|\s)(?:href|uid)\s*=\s*"([^"]*)"/i.exec(attributes);
+  if (!match) return '';
+
+  var value = match[1].replace(/&amp;/gi, '&');
+  var queryIndex = value.indexOf('?');
+  if (queryIndex >= 0) {
+    var query = value.substring(queryIndex + 1);
+    var text = new URLSearchParams(query).get('text');
+    if (text && text.trim()) return text;
+    value = value.substring(0, queryIndex);
+  }
+
+  try {
+    value = decodeURIComponent(value);
+  } catch (e) {
+    // Keep the raw value if it contains malformed escape sequences.
+  }
+
+  if (/^[NTPFME]:/.test(value)) {
+    value = value.substring(2);
+  }
+
+  var parameterIndex = value.indexOf('(');
+  if (parameterIndex >= 0) value = value.substring(0, parameterIndex);
+
+  var lastDot = value.lastIndexOf('.');
+  var name = lastDot >= 0 ? value.substring(lastDot + 1) : value;
+  var genericIndex = name.indexOf('`');
+  if (genericIndex > 0) name = name.substring(0, genericIndex);
+  return name;
 }
 
 exports.getBookmarks = function (model, ignoreChildren) {
