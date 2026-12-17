@@ -19,6 +19,54 @@ namespace Docfx.Tests;
 [Collection("docfx STA")]
 public class PdfTest : TestBase
 {
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void UnsetCoverPageDoesNotWarn(string coverPage)
+    {
+        using var listener = new TestListenerScope();
+        Assert.Null(PdfBuilder.GetCoverPageUrl(new Uri("http://127.0.0.1:8080/toc.json"), coverPage, "toc.json"));
+        Assert.Empty(listener.Items);
+    }
+
+    [Fact]
+    public void RootRelativeCoverPageDoesNotWarn()
+    {
+        using var listener = new TestListenerScope();
+        var outlineUrl = new Uri("http://127.0.0.1:8080/articles/toc.json");
+        var url = PdfBuilder.GetCoverPageUrl(outlineUrl, "/pdf/cover.html", "articles/toc.json");
+        Assert.Equal("http://127.0.0.1:8080/pdf/cover.html", url?.AbsoluteUri);
+        Assert.Empty(listener.Items);
+    }
+
+    [Fact]
+    public async Task RootRelativeCoverPageIsExcludedFromHeadersAndHeadingToc()
+    {
+        using var pdf = await BuildPdf(false, false, customTemplates: true, coverPage: "/cover.html", useHeadings: true);
+
+        var cover = pdf.GetPage(1).Text;
+        Assert.Contains("Cover body", cover);
+        Assert.DoesNotContain("HEADER-", cover);
+        Assert.DoesNotContain("FOOTER-", cover);
+        var toc = pdf.GetPage(2).Text;
+        Assert.Contains("First article body", toc);
+        Assert.DoesNotContain("Cover body", toc);
+    }
+
+    [Fact]
+    public async Task InvalidCoverPageWarnsOnceAndKeepsContent()
+    {
+        using var listener = new TestLoggerListener();
+        using var pdf = await BuildPdf(false, false, customTemplates: false, coverPage: "//example.invalid/cover.html", listener: listener);
+
+        var warning = Assert.Single(listener.GetItemsByLogLevel(Docfx.Common.LogLevel.Warning), item => item.Message.Contains("pdfCoverPage"));
+        Assert.EndsWith(Path.Combine("_site", "toc.json"), warning.File);
+        Assert.Equal(4, pdf.NumberOfPages);
+        Assert.Contains("Table of Contents", pdf.GetPage(1).Text);
+        Assert.Contains("First article body", pdf.GetPage(3).Text);
+        Assert.Contains("Second article body", pdf.GetPage(4).Text);
+    }
+
     [Fact]
     public async Task APageThatDoesNotAnswerIsGivenUpOn()
     {
@@ -243,7 +291,8 @@ public class PdfTest : TestBase
 
     private async Task<PdfDocument> BuildPdf(
         bool? onCover, bool? onToc, bool customTemplates, string coverPageSize = null, bool staticTemplates = false,
-        string firstPageSize = null, string secondPageSize = null, bool groupChapters = false)
+        string firstPageSize = null, string secondPageSize = null, bool groupChapters = false,
+        string coverPage = "cover.html", bool useHeadings = false, TestLoggerListener listener = null)
     {
         var directory = GetRandomFolder();
         var configPath = CreateFile("docfx.json",
@@ -269,12 +318,14 @@ public class PdfTest : TestBase
             chapters = "- name: Chapters\n  items:\n  " + chapters.Replace("\n", "\n  ");
 
         var toc =
-            """
+            $"""
             pdf: true
-            pdfCoverPage: cover.html
+            pdfCoverPage: {coverPage}
             pdfTocPage: true
             items:
             """ + "\n" + chapters;
+        if (useHeadings)
+            toc += "\npdfTocSource: headings";
         if (onCover.HasValue)
             toc += $"\npdfHeaderFooterOnCover: {onCover.Value.ToString().ToLowerInvariant()}";
         if (onToc.HasValue)
@@ -308,12 +359,18 @@ public class PdfTest : TestBase
         CreateFile("second.html", Html("Second article body", secondPageSize), directory);
 
         await Docset.Build(configPath);
+        if (listener != null)
+            Docfx.Common.Logger.RegisterListener(listener);
         await Docset.Pdf(configPath);
 
         return PdfDocument.Open(Path.Combine(directory, "_site", "toc.pdf"));
 
-        static string Html(string body, string pageSize = null) =>
-            $$"""<!DOCTYPE html><html><head><link rel="stylesheet" href="public/main.css"><style>@page { size: {{pageSize ?? "A4"}}; }</style></head><body>{{body}}</body></html>""";
+        string Html(string body, string pageSize = null)
+        {
+            if (useHeadings)
+                body = $"""<article><h1 id="title">{body}</h1></article>""";
+            return $$"""<!DOCTYPE html><html><head><link rel="stylesheet" href="public/main.css"><style>@page { size: {{pageSize ?? "A4"}}; }</style></head><body>{{body}}</body></html>""";
+        }
 
         static string Template(string text) =>
             $"""<div style="width: 100%; font-size: 12px;"><div style="float: right; padding: 0 2em;">{text}</div></div>""";

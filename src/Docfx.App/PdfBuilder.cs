@@ -179,7 +179,7 @@ static class PdfBuilder
                 var pdfOutputPath = Path.Combine(outputFolder, outputName);
 
                 await CreatePdf(
-                    PrintPdf, PrintHeaderFooter, task, new(baseUrl, url), toc, outputFolder, pdfOutputPath,
+                    PrintPdf, PrintHeaderFooter, task, new(baseUrl, url), toc, Path.Combine(outputFolder, url), pdfOutputPath,
                     pageNumbers => pdfPageNumbers[url] = pageNumbers,
                     headings => pdfHeadings[url] = headings,
                     cancellationToken);
@@ -296,7 +296,7 @@ static class PdfBuilder
                 }
 
                 // Extract headings from the page if needed
-                if (outline.pdfTocSource == "headings" && headingDepth > 0 && !IsTocPage(url) && !IsCoverPage(url, outputFolder, outline.pdfCoverPage))
+                if (outline.pdfTocSource == "headings" && headingDepth > 0 && !IsTocPage(url))
                 {
                     headings = await Ask(() => ExtractHeadingsFromPage(page, url, headingDepth)) ?? [];
                 }
@@ -481,10 +481,24 @@ static class PdfBuilder
         return [$"--explicitly-allowed-ports={baseUrl.Port}"];
     }
 
+    internal static Uri? GetCoverPageUrl(Uri outlineUrl, string? coverPage, string tocFile)
+    {
+        if (string.IsNullOrEmpty(coverPage))
+            return null;
+
+        var url = SiteUrl.ResolveFromRoot(outlineUrl, coverPage);
+        if (url is null)
+            Logger.LogWarning("Skipping invalid pdfCoverPage. Use a local path relative to the output directory, such as 'pdf/cover.html'.",
+                file: tocFile);
+
+        return url;
+    }
+
     static async Task CreatePdf(
         Func<Outline, Uri, int, Task<(byte[]? bytes, List<HeadingInfo> headings)>> printPdf, Func<Outline, int, int, Page, Task<byte[]>> printHeaderFooter, ProgressTask task,
-        Uri outlineUrl, Outline outline, string outputFolder, string pdfOutputPath, Action<Dictionary<Outline, int>> updatePageNumbers, Action<List<HeadingInfo>> updateHeadings, CancellationToken cancellationToken)
+        Uri outlineUrl, Outline outline, string tocFile, string pdfOutputPath, Action<Dictionary<Outline, int>> updatePageNumbers, Action<List<HeadingInfo>> updateHeadings, CancellationToken cancellationToken)
     {
+        var coverPaths = new HashSet<string>(FilePathComparer.OSPlatformSensitiveStringComparer);
         var pages = GetPages(outline).ToArray();
         if (pages.Length == 0)
             return;
@@ -507,7 +521,7 @@ static class PdfBuilder
                 return;
             }
 
-            var result = await printPdf(outline, url, outline.pdfTocHeadingDepth);
+            var result = await printPdf(outline, url, coverPaths.Contains(url.AbsolutePath) ? 0 : outline.pdfTocHeadingDepth);
             if (result.bytes is { } bytes)
             {
                 lock (pageBytes)
@@ -621,16 +635,17 @@ static class PdfBuilder
 
         IEnumerable<(Uri url, Outline node)> GetPages(Outline outline)
         {
-            if (!string.IsNullOrEmpty(outline.pdfCoverPage))
+            if (GetCoverPageUrl(outlineUrl, outline.pdfCoverPage, tocFile) is { } coverUrl)
             {
-                var href = $"/{outline.pdfCoverPage}";
-                yield return (new(outlineUrl, href), new() { href = href, pdfPrintBackground = outline.pdfPrintBackground });
+                coverPaths.Add(coverUrl.AbsolutePath);
+                yield return (coverUrl, new() { href = coverUrl.PathAndQuery + coverUrl.Fragment, pdfPrintBackground = outline.pdfPrintBackground });
             }
 
             if (outline.pdfTocPage)
             {
-                var href = $"/_pdftoc{outlineUrl.AbsolutePath}";
-                yield return (new(outlineUrl, href), new() { href = href, pdfPrintBackground = outline.pdfPrintBackground });
+                var tocUrl = SiteUrl.ResolveFromRoot(outlineUrl, $"_pdftoc{outlineUrl.AbsolutePath}")
+                    ?? throw new UriFormatException($"Cannot resolve the PDF table of contents for '{tocFile}'.");
+                yield return (tocUrl, new() { href = tocUrl.AbsolutePath, pdfPrintBackground = outline.pdfPrintBackground });
             }
 
             if (!string.IsNullOrEmpty(outline.href))
@@ -660,7 +675,7 @@ static class PdfBuilder
                 if (!pageBytes.TryGetValue(node, out var bytes))
                     continue;
 
-                var isCoverPage = IsCoverPage(url, outputFolder, outline.pdfCoverPage);
+                var isCoverPage = coverPaths.Contains(url.AbsolutePath);
 
                 var isTocPage = IsTocPage(url);
                 if (isTocPage)
@@ -992,26 +1007,5 @@ static class PdfBuilder
         }
     }
 
-    // Gets StringComparison instance for path string.
-    private static StringComparison GetStringComparison()
-    {
-        return PathUtility.IsPathCaseInsensitive()
-            ? StringComparison.OrdinalIgnoreCase
-            : StringComparison.Ordinal;
-    }
-
     private static bool IsTocPage(Uri url) => url.AbsolutePath.StartsWith("/_pdftoc/");
-
-    private static bool IsCoverPage(Uri pageUri, string baseFolder, string? pdfCoverPage)
-    {
-        Debug.Assert(Path.IsPathFullyQualified(baseFolder));
-
-        if (string.IsNullOrEmpty(pdfCoverPage))
-            return false;
-
-        string pagePath = pageUri.AbsolutePath.TrimStart('/');
-        string coverPagePath = PathUtility.MakeRelativePath(baseFolder, Path.GetFullPath(Path.Combine(baseFolder, pdfCoverPage)));
-
-        return pagePath.Equals(coverPagePath, GetStringComparison());
-    }
 }
