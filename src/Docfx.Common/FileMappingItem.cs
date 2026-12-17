@@ -57,6 +57,15 @@ public class FileMappingItem
     public string Group { get; set; }
 
     /// <summary>
+    /// Marks the mapping as the fallback of a locale or version: its files provide the pages
+    /// of the default locale into the output of the group, next to the group's own files.
+    /// Pages built from the mapping are served untranslated, and are reported while building.
+    /// </summary>
+    [JsonProperty("fallback")]
+    [JsonPropertyName("fallback")]
+    public bool? Fallback { get; set; }
+
+    /// <summary>
     /// The Root TOC Path used for navbar in current group, relative to output root.
     /// If not set, will use the toc in output root in current group if exists.
     /// </summary>
