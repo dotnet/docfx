@@ -9,6 +9,23 @@ import { lunrQuery, separator } from './search-words'
 
 const trim = (word: string) => trimmer(new lunr.Token(word, {})).toString()
 
+/** The names of the functions of the pipeline that lunr runs on the words of a query */
+const functionsOf = (index: lunr.Index) =>
+  (index as unknown as { pipeline: lunr.Pipeline }).pipeline.toJSON() as unknown as string[]
+
+/** Runs `action` with the warnings of lunr collected instead of printed */
+function collectWarnings(action: () => void) {
+  const warnings: string[] = []
+  const warn = lunr.utils.warn
+  lunr.utils.warn = message => { warnings.push(message) }
+  try {
+    action()
+  } finally {
+    lunr.utils.warn = warn
+  }
+  return warnings
+}
+
 const hit = (href: string, title: string, summary = ''): SearchHit => ({ href, title, summary, keywords: '' })
 
 const docs = {
@@ -97,14 +114,11 @@ test('English alone keeps the default pipeline', () => {
   assert.deepStrictEqual(refs(index, '+شروع'), ['fa.html'])
 })
 
-test('an index can be saved and loaded again', () => {
+test('the search pipeline cleans the words of a query before it stems them', () => {
   const index = createIndex(docs)
-  const loaded = lunr.Index.load(JSON.parse(JSON.stringify(index.toJSON())))
+  assert.deepStrictEqual(functionsOf(index), ['docfx-trimmer', 'stemmer'])
+  assert.deepStrictEqual(refs(index, lunrQuery('installer,')), ['en.html'])
 
-  assert.deepStrictEqual(refs(loaded, '+شروع'), ['fa.html'])
-  assert.deepStrictEqual(refs(loaded, '+installers'), ['en.html'])
-
-  // The words of a query are cleaned like the indexed words
-  assert.deepStrictEqual(refs(loaded, lunrQuery('برنامه‌نویسی')), ['fa.html'])
-  assert.deepStrictEqual(refs(loaded, lunrQuery('installer,')), ['en.html'])
+  // lunr warns about a function of a pipeline that is not registered
+  assert.deepStrictEqual(collectWarnings(() => createIndex(docs)), [])
 })

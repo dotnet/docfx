@@ -182,12 +182,18 @@ public class TemplateProcessor
     {
         var manifest = new ConcurrentBag<ManifestItem>();
         var transformer = new TemplateModelTransformer(_context, _templateCollection, settings, globals);
-        items.RunAll(
-            item =>
+        // Items that are written to the same file run one after another: in parallel, they would open
+        // it at the same time, which fails the build. The duplicate is reported afterwards by
+        // RemoveDuplicateOutputFiles.
+        items.GroupBy(item => item.ResourceFile ?? item.FileWithoutExtension, FilePathComparer.OSPlatformSensitiveStringComparer).RunAll(
+            group =>
             {
-                using (new LoggerFileScope(item.LocalPathFromRoot))
+                foreach (var item in group)
                 {
-                    manifest.Add(transformer.Transform(item));
+                    using (new LoggerFileScope(item.LocalPathFromRoot))
+                    {
+                        manifest.Add(transformer.Transform(item));
+                    }
                 }
             },
             _maxParallelism,
