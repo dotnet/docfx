@@ -22,10 +22,13 @@ Overrides default log message severity level. Key is the log code, supported val
 ```json
 {
   "rules": {
-    "InvalidHref": "info"
+    "InvalidHref": "info",
+    "DuplicateParameter": "info"
   }
 }
 ```
+
+`DuplicateParameter` applies to duplicate `<param>` and `<typeparam>` entries in XML comments during .NET API metadata generation. DocFX keeps the first description and reports duplicates as warnings by default.
 
 ## `build`
 
