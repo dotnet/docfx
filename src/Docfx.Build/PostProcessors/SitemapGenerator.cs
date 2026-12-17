@@ -16,6 +16,7 @@ namespace Docfx.Build.Engine;
 class SitemapGenerator : IPostProcessor
 {
     private static readonly XNamespace Namespace = "http://www.sitemaps.org/schemas/sitemap/0.9"; // lgtm [cs/non-https-url]
+    private static readonly XNamespace XhtmlNamespace = "http://www.w3.org/1999/xhtml";
     private const string HtmlExtension = ".html";
     private const string SitemapName = "sitemap.xml";
 
@@ -50,7 +51,10 @@ class SitemapGenerator : IPostProcessor
             manifest.Sitemap.Priority = 0.5;
         }
 
-        var sitemapDocument = new XStreamingElement(Namespace + "urlset", GetElements(manifest, baseUri));
+        var sitemapDocument = new XStreamingElement(
+            Namespace + "urlset",
+            new XAttribute(XNamespace.Xmlns + "xhtml", XhtmlNamespace),
+            GetElements(manifest, baseUri));
 
         var sitemapOutputFile = Path.Combine(outputFolder, SitemapName);
         Logger.LogInfo($"Sitemap file is successfully exported to {sitemapOutputFile}");
@@ -63,6 +67,10 @@ class SitemapGenerator : IPostProcessor
         var sitemapOptions = manifest.Sitemap;
         var sitemapTargetFiles = GetManifestFilesForSitemap(manifest).OrderBy(x => x.relativeHtmlPath);
 
+        // The alternates of the localized pages, the same ones their heads declare: the
+        // sitemap and the pages tell search engines the same translations
+        var alternatesByOutputFile = HreflangHandler.GetAlternates(manifest);
+
         foreach (var (relativeHtmlPath, file) in sitemapTargetFiles)
         {
             var options = GetOptions(sitemapOptions, file.SourceRelativePath);
@@ -74,11 +82,12 @@ class SitemapGenerator : IPostProcessor
                 currentBaseUri = baseUri;
             }
 
-            yield return GetElement(relativeHtmlPath, currentBaseUri, options);
+            alternatesByOutputFile.TryGetValue(relativeHtmlPath?.Replace('\\', '/'), out var alternates);
+            yield return GetElement(relativeHtmlPath, currentBaseUri, options, alternates);
         }
     }
 
-    private static XElement GetElement(string relativePath, Uri baseUri, SitemapElementOptions options)
+    private static XElement GetElement(string relativePath, Uri baseUri, SitemapElementOptions options, List<(string Locale, string Href)> alternates)
     {
         var uri = new Uri(baseUri, relativePath);
 
@@ -87,7 +96,13 @@ class SitemapGenerator : IPostProcessor
              new XElement(Namespace + "loc", uri.AbsoluteUri),
              new XElement(Namespace + "lastmod", (options.LastModified ?? DateTime.Now).ToString("yyyy-MM-ddThh:mm:ssK", CultureInfo.InvariantCulture)),
              new XElement(Namespace + "changefreq", (options.ChangeFrequency ?? PageChangeFrequency.Daily).ToString().ToLowerInvariant()),
-             new XElement(Namespace + "priority", options.Priority ?? 0.5)
+             new XElement(Namespace + "priority", options.Priority ?? 0.5),
+             from alternate in alternates ?? []
+             select new XElement(
+                 XhtmlNamespace + "link",
+                 new XAttribute("rel", "alternate"),
+                 new XAttribute("hreflang", alternate.Locale),
+                 new XAttribute("href", alternate.Href))
              );
     }
 
