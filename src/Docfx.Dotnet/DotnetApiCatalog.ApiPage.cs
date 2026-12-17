@@ -2,7 +2,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Concurrent;
+using System.Net;
 using System.Text.RegularExpressions;
+using System.Web;
 using Docfx.Build.ApiPage;
 using Docfx.Common;
 using Docfx.Common.Git;
@@ -776,6 +778,56 @@ partial class DotnetApiCatalog
     {
         var doc = new HtmlDocument();
         doc.LoadHtml(html);
+
+        var xrefs = doc.DocumentNode.SelectNodes("//xref");
+        if (xrefs is not null)
+        {
+            foreach (var xref in xrefs)
+            {
+                if (!string.IsNullOrWhiteSpace(xref.InnerText)) continue;
+
+                var text = GetXrefDisplayText(xref);
+                if (!string.IsNullOrEmpty(text))
+                {
+                    xref.InnerHtml = WebUtility.HtmlEncode(text);
+                }
+            }
+        }
+
         return doc.DocumentNode.InnerText;
+    }
+
+    static string? GetXrefDisplayText(HtmlNode xref)
+    {
+        var href = xref.GetAttributeValue("href", null);
+        if (string.IsNullOrEmpty(href))
+        {
+            href = xref.GetAttributeValue("uid", null);
+        }
+        if (string.IsNullOrEmpty(href)) return null;
+
+        var queryIndex = href.IndexOf('?');
+        if (queryIndex >= 0)
+        {
+            var query = href[(queryIndex + 1)..];
+            var text = HttpUtility.ParseQueryString(query)["text"];
+            if (!string.IsNullOrWhiteSpace(text)) return text;
+            href = href[..queryIndex];
+        }
+
+        var uid = HttpUtility.UrlDecode(href);
+        if (uid.Length > 2 && uid[1] == ':' && "NTPFME".Contains(uid[0]))
+        {
+            uid = uid[2..];
+        }
+
+        var parameterIndex = uid.IndexOf('(');
+        if (parameterIndex >= 0) uid = uid[..parameterIndex];
+
+        var lastDot = uid.LastIndexOf('.');
+        var name = lastDot >= 0 ? uid[(lastDot + 1)..] : uid;
+        var genericIndex = name.IndexOf('`');
+        if (genericIndex > 0) name = name[..genericIndex];
+        return name;
     }
 }

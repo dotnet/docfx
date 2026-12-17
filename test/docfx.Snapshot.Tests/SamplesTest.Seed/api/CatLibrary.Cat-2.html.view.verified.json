@@ -4303,7 +4303,7 @@
   "yamlmime": "ManagedReference",
   "docurl": "https://github.com/dotnet/docfx/blob/main/samples/seed/specs/Cat.md/#L2",
   "sourceurl": "https://github.com/dotnet/docfx/blob/main/samples/seed/dotnet/solution/CatLibrary/Class1.cs/#L115",
-  "description": "Here's main class of this Demo. You can see mostly type of article within this class and you for more detail, please see the remarks.  this class is a template class. It has two Generic parameter. they are: T and K. The extension method of this class can refer to  class",
+  "description": "Here's main class of this Demo. You can see mostly type of article within this class and you for more detail, please see the remarks.  this class is a template class. It has two Generic parameter. they are: T and K. The extension method of this class can refer to ICatExtension class",
   "seealso": [],
   "id": "CatLibrary_Cat_2",
   "hideTitleType": false,
