@@ -10,6 +10,13 @@ public class MonikerRangeRender : HtmlObjectRenderer<MonikerRangeBlock>
 {
     protected override void Write(HtmlRenderer renderer, MonikerRangeBlock obj)
     {
+        // A zone that evaluates to no moniker against a moniker definition is dropped:
+        // none of its content can apply to any version
+        if (obj.Monikers is { Count: 0 })
+        {
+            return;
+        }
+
         renderer.Write("<div").WriteAttributes(obj).WriteLine(">");
         renderer.WriteChildren(obj);
         renderer.WriteLine("</div>");

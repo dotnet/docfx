@@ -24,6 +24,12 @@
       "TODO": "alert alert-secondary"
     }
   },
+  "monikerDefinition": {
+    "monikers": [
+      { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+      { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+    ]
+  },
   "sitemap": {
     "baseUrl": "https://dotnet.github.io/docfx",
     "priority": 0.5,

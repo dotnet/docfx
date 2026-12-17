@@ -218,6 +218,28 @@ internal class BuildJsonConfig
     public Dictionary<string, GroupConfig> Groups { get; set; }
 
     /// <summary>
+    /// Defines the monikers a documentation set covers, either the path of a JSON moniker
+    /// definition file or the definition inline. Moniker ranges of the form
+    /// <c>::: moniker range="..."</c> are evaluated against it at build time.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// "monikerDefinition": "monikers.json"
+    /// </code>
+    /// <code>
+    /// "monikerDefinition": {
+    ///   "monikers": [
+    ///     { "moniker_name": "net-8.0", "product_name": ".NET", "order": 80 },
+    ///     { "moniker_name": "net-9.0", "product_name": ".NET", "order": 90 }
+    ///   ]
+    /// }
+    /// </code>
+    /// </example>
+    [JsonProperty("monikerDefinition")]
+    [JsonPropertyName("monikerDefinition")]
+    public MonikerDefinitionConfig MonikerDefinition { get; set; }
+
+    /// <summary>
     /// Specifies the options for the sitemap.xml file.
     /// </summary>
     [JsonProperty("sitemap")]

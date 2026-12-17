@@ -19,6 +19,14 @@ internal class GroupConfig
     public string Destination { get; set; }
 
     /// <summary>
+    /// Marks the default group: the page list of every other group is compared against it,
+    /// and pages missing from a group are suggested while building.
+    /// </summary>
+    [JsonProperty("default")]
+    [JsonPropertyName("default")]
+    public bool? Default { get; set; }
+
+    /// <summary>
     /// Extension metadata.
     /// </summary>
     [Newtonsoft.Json.JsonExtensionData]

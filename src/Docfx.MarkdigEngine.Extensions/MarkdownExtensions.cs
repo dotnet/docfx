@@ -21,7 +21,8 @@ public static class MarkdownExtensions
 
     public static MarkdownPipelineBuilder UseDocfxExtensions(
         this MarkdownPipelineBuilder pipeline, MarkdownContext context,
-        Dictionary<string, string> notes = null, PlantUmlOptions plantUml = null)
+        Dictionary<string, string> notes = null, PlantUmlOptions plantUml = null,
+        MonikerDefinition monikerDefinition = null)
     {
         return pipeline
             .UseMathematics()
@@ -38,7 +39,7 @@ public static class MarkdownExtensions
             .UseXref()
             .UseEmojiAndSmiley(false)
             .UseTabGroup(context)
-            .UseMonikerRange(context)
+            .UseMonikerRange(context, monikerDefinition)
             .UseInteractiveCode()
             .UseRow(context)
             .UseNestedColumn(context)
@@ -290,9 +291,9 @@ public static class MarkdownExtensions
         return pipeline;
     }
 
-    public static MarkdownPipelineBuilder UseMonikerRange(this MarkdownPipelineBuilder pipeline, MarkdownContext context)
+    public static MarkdownPipelineBuilder UseMonikerRange(this MarkdownPipelineBuilder pipeline, MarkdownContext context, MonikerDefinition monikerDefinition = null)
     {
-        pipeline.Extensions.AddIfNotAlready(new MonikerRangeExtension(context));
+        pipeline.Extensions.AddIfNotAlready(new MonikerRangeExtension(context, monikerDefinition));
         return pipeline;
     }
     public static MarkdownPipelineBuilder UseRow(this MarkdownPipelineBuilder pipeline, MarkdownContext context)
