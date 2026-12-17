@@ -36,10 +36,8 @@ const langMap: Record<string, () => Promise<LanguagePack>> = {
   te: () => import('lunr-languages/lunr.te.js'),
   th: () => import('lunr-languages/lunr.th.js'),
   tr: () => import('lunr-languages/lunr.tr.js'),
-  vi: () => import('lunr-languages/lunr.vi.js')
-
-  // zh is currently not supported due to dependency on NodeJS.
-  // zh: () => import('lunr-languages/lunr.zh.js')
+  vi: () => import('lunr-languages/lunr.vi.js'),
+  zh: () => import('./search-zh')
 }
 
 /**
