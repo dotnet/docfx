@@ -270,6 +270,16 @@ suggested with the `MissingPages` code. See
 [report missing pages](../docs/versioning.md#report-missing-pages) and
 [report missing translations](../docs/locales.md#report-missing-translations).
 
+The `locale` of a group is the language tag of the pages it builds, e.g. `"en"` or `"zh-CN"`.
+It is recorded in the `groups` section of `manifest.json` and is the source of the locale of
+a version or locale site for everything that needs one.
+
+```json
+"groups": {
+  "ja": { "dest": "ja", "locale": "ja" }
+}
+```
+
 See [multiple versions and languages](../docs/versioning.md) for more information.
 
 ### `monikerDefinition`
@@ -307,7 +317,9 @@ definition file holds either the same object or the moniker list directly.
 
 ### `sitemap`
 
-Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file:
+Specifies the options for generating [sitemap.xml](https://www.sitemaps.org/protocol.html) file.
+The `baseUrl` is also the base URL of the [`hreflang` alternates](../docs/locales.md#search-engines)
+of the pages that exist in several locales:
 
 ```json
 {
@@ -611,6 +623,14 @@ The folder name for the generated files.
 Assigns the files to a group, files of the same group are built together. The output folder and
 metadata of each group is defined in [`groups`](#groups). See
 [multiple versions and languages](../docs/versioning.md) for more information.
+
+### `fallback`
+
+Marks the mapping as the fallback of a version or locale: its files are the pages of another
+folder, mapped into the output of the group next to the group's own files. The build resolves
+[links between the folders](../docs/links-and-cross-references.md#links-to-mapped-resources)
+and reports the pages that are served untranslated with the `UntranslatedPages` code, see
+[locales](../docs/locales.md#report-pages-served-untranslated).
 
 ### `rootTocPath`
 
