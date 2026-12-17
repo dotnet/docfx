@@ -113,7 +113,9 @@ pdfTocHeadingDepth: 4  # Include h1-h4 headings
 
 ### `pdfCoverPage`
 
-A path to an HTML page relative to the root of the output directory. The HTML page will be inserted at the beginning of the PDF file as cover page.
+Specifies an HTML page to insert at the beginning of the PDF. The path is relative to the root of the output directory, even when the TOC is in a subdirectory. Both `pdf/cover.html` and `/pdf/cover.html` refer to the same page.
+
+DocFX skips the cover page and logs a warning for URLs with a host, file URLs, and network paths such as `//example.com/cover.html`.
 
 ### `pdfPrintBackground`
 
