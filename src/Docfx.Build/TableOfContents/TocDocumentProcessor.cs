@@ -5,6 +5,7 @@ using System.Collections.Immutable;
 using System.Composition;
 using System.Web;
 using Docfx.Build.Common;
+using Docfx.Build.Engine;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
 using Docfx.Plugins;
@@ -92,6 +93,11 @@ class TocDocumentProcessor : DisposableDocumentProcessor
         // Have to register TocMap after uid is resolved
         RegisterTocMapToContext(toc, model, context);
 
+        // The monikers of the page the entry links to, from its original href: the hrefs
+        // are resolved below
+        var ownMonikers = GetPageMonikers(toc, context);
+        WarnIfBlankPage(toc, model, context);
+
         toc.Homepage = ResolveHref(toc.Homepage, toc.OriginalHomepage, model, context, nameof(toc.Homepage));
         toc.OriginalHomepage = null;
         toc.Href = ResolveHref(toc.Href, toc.OriginalHref, model, context, nameof(toc.Href));
@@ -102,15 +108,90 @@ class TocDocumentProcessor : DisposableDocumentProcessor
         toc.OriginalTopicHref = null;
 
         includedFrom = toc.IncludedFrom ?? includedFrom;
+        var monikers = ownMonikers;
         if (toc.Items is { Count: > 0 })
         {
             foreach (var item in toc.Items)
             {
                 UpdateTocItemHref(item, model, context, includedFrom);
+
+                // The entry applies to the monikers of its children as well
+                if (item.Monikers != null)
+                {
+                    monikers ??= [];
+                    foreach (var name in item.Monikers)
+                    {
+                        if (!monikers.Contains(name))
+                        {
+                            monikers.Add(name);
+                        }
+                    }
+                }
             }
         }
+        toc.Monikers = monikers is { Count: > 0 } ? monikers : null;
 
         toc.IsHrefUpdated = true;
+    }
+
+    /// <summary>
+    /// The monikers of the page an entry links to, the topic page of a container entry or
+    /// the page of a leaf entry, or the monikers the entry itself declares. Null when it
+    /// links to no page of the build, or the page covers no moniker.
+    /// </summary>
+    private static List<string> GetPageMonikers(TocItemViewModel toc, IDocumentBuildContext context)
+    {
+        // The monikers the entry declares win over the ones of its page
+        if (toc.Monikers is { Count: > 0 })
+        {
+            return toc.Monikers;
+        }
+
+        var key = GetPageFileKey(toc);
+        if (key == null)
+        {
+            return null;
+        }
+
+        return context.GetFileMonikers(key)?.ToList();
+    }
+
+    /// <summary>
+    /// Reports an entry that links to a page all of whose moniker zones are dropped: the
+    /// page covers no moniker and shows only its content outside the zones, so the entry
+    /// leads to a page with little or nothing on it for every version. An entry that
+    /// declares its own monikers is not reported.
+    /// </summary>
+    private static void WarnIfBlankPage(TocItemViewModel toc, FileModel model, IDocumentBuildContext context)
+    {
+        if (toc.Monikers is { Count: > 0 })
+        {
+            return;
+        }
+
+        var key = GetPageFileKey(toc);
+        if (key != null && context.GetFileMonikers(key) is { Count: 0 })
+        {
+            Logger.LogWarning(
+                $"The page \"{((RelativePath)key).RemoveWorkingFolder()}\" that the TOC entry links to has no moniker left: every moniker zone of it is dropped, the page shows only its content outside the zones.",
+                file: model.LocalPathFromRoot,
+                code: WarningCodes.Build.BlankTocPage);
+        }
+    }
+
+    /// <summary>
+    /// The file key of the page an entry links to, or null when it links to no page of the
+    /// build.
+    /// </summary>
+    private static string GetPageFileKey(TocItemViewModel toc)
+    {
+        var href = toc.TopicHref ?? toc.Href;
+        if (string.IsNullOrEmpty(href) || !Utility.IsSupportedRelativeHref(href))
+        {
+            return null;
+        }
+
+        return HttpUtility.UrlDecode(UriUtility.GetPath(href));
     }
 
     private static void ResolveUid(TocItemViewModel item, FileModel model, IDocumentBuildContext context, string includedFrom)
@@ -131,7 +212,12 @@ class TocDocumentProcessor : DisposableDocumentProcessor
 
     private static XRefSpec GetXrefFromUid(string uid, FileModel model, IDocumentBuildContext context, string includedFrom)
     {
-        var xref = context.GetXrefSpec(uid);
+        // In a one-round build, the uid resolves from the group of the TOC first, then
+        // from the default group — the same chain a build that runs one round per group
+        // resolves through
+        var xref = context is DocumentBuildContext buildContext
+            ? buildContext.GetXrefSpec(uid, buildContext.GetFileGroup(model.OriginalFileAndType.File)?.Group?.Name)
+            : context.GetXrefSpec(uid);
         if (xref == null)
         {
             Logger.LogWarning(

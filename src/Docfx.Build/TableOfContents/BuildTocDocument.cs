@@ -24,7 +24,7 @@ class BuildTocDocument : BaseDocumentBuildStep
     /// </summary>
     public override IEnumerable<FileModel> Prebuild(ImmutableList<FileModel> models, IHostService host)
     {
-        return TocHelper.ResolveToc(models);
+        return TocHelper.ResolveToc(models, host.SourceFiles);
     }
 
     public override void Build(FileModel model, IHostService host)
