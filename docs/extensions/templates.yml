@@ -100,7 +100,7 @@ items:
   - name: DiscordFX
     description: DocFX template to create documentation similar to Discord
     author: Mickael Bonfill (jbltx)
-    version: 0.3
+    version: 0.7.0
     type: External
     thumbnail: images/discordfx.screenshot.png
     homepage: https://github.com/jbltx/DiscordFX
