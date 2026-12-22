@@ -49,23 +49,33 @@ public class FillReferenceInformation : BaseDocumentBuildStep
             {
                 continue;
             }
-            var m = host.LookupByUid(r.Uid).Find(x => x.Type == DocumentType.Article);
-            if (m == null)
+            if (!TryFillContent(r, r.Uid, host) && r.Definition != null && r.Definition != r.Uid)
             {
-                if (_items.TryGetValue(r.Uid, out SourceInfo i))
-                {
-                    FillContent(r, i);
-                }
-                continue;
+                TryFillContent(r, r.Definition, host);
             }
-            var page = (PageViewModel)m.Content;
-            var item = page.Items.Find(x => x.Uid == r.Uid);
-            if (item == null)
-            {
-                continue;
-            }
-            FillContent(r, item);
         }
+    }
+
+    private bool TryFillContent(ReferenceViewModel r, string uid, IHostService host)
+    {
+        var m = host.LookupByUid(uid).Find(x => x.Type == DocumentType.Article);
+        if (m == null)
+        {
+            if (_items.TryGetValue(uid, out SourceInfo i))
+            {
+                FillContent(r, i);
+                return true;
+            }
+            return false;
+        }
+        var page = (PageViewModel)m.Content;
+        var item = page.Items.Find(x => x.Uid == uid);
+        if (item == null)
+        {
+            return false;
+        }
+        FillContent(r, item);
+        return true;
     }
 
     private static void FillContent(ReferenceViewModel r, dynamic item)

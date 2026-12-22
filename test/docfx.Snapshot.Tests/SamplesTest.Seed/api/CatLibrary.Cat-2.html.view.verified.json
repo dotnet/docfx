@@ -4176,7 +4176,6 @@
   "extensionMethods": [
     {
       "uid": "CatLibrary.ICat.CatLibrary.ICatExtension.Play(CatLibrary.Core.ContainersRefType.ColorType)",
-      "isEii": false,
       "isExtensionMethod": false,
       "parent": "CatLibrary.ICatExtension",
       "definition": "CatLibrary.ICatExtension.Play(CatLibrary.ICat,CatLibrary.Core.ContainersRefType.ColorType)",
@@ -4221,11 +4220,14 @@
           "value": "<a class=\"xref\" href=\"CatLibrary.ICatExtension.html#CatLibrary_ICatExtension_Play_CatLibrary_ICat_CatLibrary_Core_ContainersRefType_ColorType_\">Play</a>(<a class=\"xref\" href=\"CatLibrary.ICat.html\">ICat</a>, <a class=\"xref\" href=\"CatLibrary.Core.ContainersRefType.ColorType.html\">ColorType</a>)"
         }
       ],
-      "level": 0
+      "level": 0,
+      "summary": "<p sourcefile=\"obj/api/CatLibrary.ICatExtension.yml\" sourcestartlinenumber=\"1\">Extension method to let cat play</p>\n",
+      "type": "method",
+      "platform": null,
+      "isEii": false
     },
     {
       "uid": "CatLibrary.ICat.CatLibrary.ICatExtension.Sleep(System.Int64)",
-      "isEii": false,
       "isExtensionMethod": false,
       "parent": "CatLibrary.ICatExtension",
       "definition": "CatLibrary.ICatExtension.Sleep(CatLibrary.ICat,System.Int64)",
@@ -4270,7 +4272,11 @@
           "value": "<a class=\"xref\" href=\"CatLibrary.ICatExtension.html#CatLibrary_ICatExtension_Sleep_CatLibrary_ICat_System_Int64_\">Sleep</a>(<a class=\"xref\" href=\"CatLibrary.ICat.html\">ICat</a>, <a class=\"xref\" href=\"https://learn.microsoft.com/dotnet/api/system.int64\">Long</a>)"
         }
       ],
-      "level": 0
+      "level": 0,
+      "summary": "<p sourcefile=\"obj/api/CatLibrary.ICatExtension.yml\" sourcestartlinenumber=\"1\">Extension method hint that how long the cat can sleep.</p>\n",
+      "type": "method",
+      "platform": null,
+      "isEii": false
     }
   ],
   "conceptual": "\n<p sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"6\">This is a class talking about <a href=\"https://en.wikipedia.org/wiki/Cat\" sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"6\">CAT</a>.</p>\n<blockquote sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"8\">\n<p sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"8\"><strong sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"8\">NOTE</strong>\nThis is a CAT class</p>\n</blockquote>\n<p sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"12\">Refer to <xref href=\"CatLibrary.IAnimal\" data-throw-if-not-resolved=\"False\" data-raw-source=\"@CatLibrary.IAnimal\" sourcefile=\"specs/Cat.md\" sourcestartlinenumber=\"12\"></xref> to see other animals.</p>\n",

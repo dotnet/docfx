@@ -1,0 +1,50 @@
+### YamlMime:ManagedReference
+items:
+- uid: Inheritance.Derived
+  commentId: T:Inheritance.Derived
+  id: Derived
+  parent: Inheritance
+  langs:
+  - csharp
+  name: Derived
+  nameWithType: Derived
+  fullName: Inheritance.Derived
+  type: Class
+  assemblies:
+  - TestLibrary
+  namespace: Inheritance
+  summary: A class derived from a constructed generic base class.
+  syntax:
+    content: 'public class Derived : Base<string>'
+  inheritance:
+  - System.Object
+  - Inheritance.Base{System.String}
+  inheritedMembers:
+  - Inheritance.Base{System.String}.Get(System.String)
+references:
+- uid: Inheritance.Base{System.String}
+  commentId: T:Inheritance.Base{System.String}
+  parent: Inheritance
+  definition: Inheritance.Base`1
+  name: Base<string>
+  nameWithType: Base<string>
+  fullName: Inheritance.Base<string>
+- uid: Inheritance.Base`1
+  commentId: T:Inheritance.Base`1
+  parent: Inheritance
+  name: Base<T>
+  nameWithType: Base<T>
+  fullName: Inheritance.Base<T>
+- uid: Inheritance.Base{System.String}.Get(System.String)
+  commentId: M:Inheritance.Base{System.String}.Get(System.String)
+  parent: Inheritance.Base{System.String}
+  definition: Inheritance.Base`1.Get(`0)
+  name: Get(string)
+  nameWithType: Base<string>.Get(string)
+  fullName: Inheritance.Base<string>.Get(string)
+- uid: Inheritance.Base`1.Get(`0)
+  commentId: M:Inheritance.Base`1.Get(`0)
+  parent: Inheritance.Base`1
+  name: Get(T)
+  nameWithType: Base<T>.Get(T)
+  fullName: Inheritance.Base<T>.Get(T)
