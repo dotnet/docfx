@@ -120,9 +120,16 @@ of the default group:
 }
 ```
 
-The comparison covers the groups of one build. Builds that run separately per version each
-write the page lists of their own groups, so the lists of all builds combine, but a build
-can't report the pages of the versions it doesn't build.
+The comparison covers the groups of one build. It uses the pages written to each output
+folder, so groups that share an output folder are compared as one documentation set.
+Builds that run separately per version each write the page lists of their own groups, so
+the lists of all builds combine, but a build can't report the pages of the versions it
+doesn't build.
+
+When a version maps the folder of another version into its own output, mark that mapping
+with `"fallback": true`: the build then reports the pages that are served from the other
+version's folder with the `UntranslatedPages` code, in the same way as
+[locales](locales.md#report-pages-served-untranslated).
 
 > [!NOTE]
 > Cross references do not resolve across groups. To resolve xrefs between versions, use
@@ -187,7 +194,8 @@ relative to the manifest.
 Sites can also host one documentation set per locale — a translated language of the docs — with
 a locale selector that works the same way. Build each locale into its own folder with a content
 group and publish a `locales.json` manifest at the site root, see
-[locales](locales.md).
+[locales](locales.md). Versions with incomplete coverage can map the folder of another version
+the same way locales do — see [incomplete translations](locales.md#incomplete-translations).
 
 ## Selecting a moniker
 
