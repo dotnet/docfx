@@ -24,40 +24,38 @@ export function trimmer(token: lunr.Token): lunr.Token {
 lunr.Pipeline.registerFunction(trimmer, 'docfx-trimmer')
 
 /**
- * Replaces the trimmer of the pipeline: lunr's own trimmers keep the characters of English
+ * The stages of a pipeline in the order they run, as the functions that lunr registered
+ * for them. A pipeline tells the names of its stages only, while `before` and `remove`
+ * take the functions.
+ */
+function stages(pipeline: lunr.Pipeline): (lunr.PipelineFunction | undefined)[] {
+  const { registeredFunctions } = lunr.Pipeline as unknown as { registeredFunctions: Record<string, lunr.PipelineFunction | undefined> }
+  return (pipeline.toJSON() as unknown as string[]).map(name => registeredFunctions[name])
+}
+
+/**
+ * Puts the trimmer of docfx at the start of a pipeline. lunr only stems the words of a query,
+ * so a word typed with punctuation around it, such as `«سلام»` or `word,`, was never found.
+ * lunr doesn't run the pipeline on a term with a wildcard.
+ */
+function prependTrimmer(pipeline: lunr.Pipeline) {
+  const [first] = stages(pipeline)
+  if (first === undefined) {
+    pipeline.add(trimmer)
+  } else {
+    pipeline.before(first, trimmer)
+  }
+}
+
+/**
+ * Replaces the trimmer of a pipeline: lunr's own trimmers keep the characters of English
  * or of the configured languages only, and drop the words of every other language.
  */
-function useUnicodeTrimmer(pipeline: lunr.Pipeline, replace: lunr.PipelineFunction, insertBefore: lunr.PipelineFunction) {
-  pipeline.remove(replace)
-  pipeline.before(insertBefore, trimmer)
-}
-
-/**
- * Cleans the words of a query like the indexed words. The search pipeline only stems a
- * word, so a word typed with punctuation around it, such as `«سلام»` or `word,`, was never
- * found. lunr doesn't run the pipeline on a term with a wildcard.
- */
-function trimQueryWords(pipeline: lunr.Pipeline, ...stemmers: lunr.PipelineFunction[]) {
-  pipeline.reset()
-  pipeline.add(trimmer, ...stemmers)
-}
-
-/**
- * The functions that a plugin adds to the pipelines of an index.
- */
-function pluginFunctions(plugin: lunr.Builder.Plugin) {
-  const functions = { pipeline: [] as lunr.PipelineFunction[], searchPipeline: [] as lunr.PipelineFunction[] }
-  plugin.call({
-    pipeline: {
-      reset: () => { functions.pipeline.length = 0 },
-      add: (...added: lunr.PipelineFunction[]) => { functions.pipeline.push(...added) }
-    },
-    searchPipeline: {
-      reset: () => { functions.searchPipeline.length = 0 },
-      add: (...added: lunr.PipelineFunction[]) => { functions.searchPipeline.push(...added) }
-    }
-  } as unknown as lunr.Builder)
-  return functions
+function useUnicodeTrimmer(pipeline: lunr.Pipeline, oldTrimmer: lunr.PipelineFunction | undefined) {
+  prependTrimmer(pipeline)
+  if (oldTrimmer !== undefined) {
+    pipeline.remove(oldTrimmer)
+  }
 }
 
 /**
@@ -77,21 +75,15 @@ export function createIndex(data: { [key: string]: SearchHit }, languages: strin
     // English alone is the default pipeline. Its trimmer also keeps the words of
     // languages without a language pack, which the multi-language trimmer doesn't.
     if (languages.length > 1 || (languages.length === 1 && languages[0] !== 'en')) {
-      const plugin = multiLanguage(lunr, languages)
-      this.use(plugin)
+      this.use(multiLanguage(lunr, languages))
 
-      const functions = pluginFunctions(plugin)
-
-      // The multi-language trimmer is the first function of the pipeline. It keeps the
-      // characters of the configured languages only.
-      this.pipeline.reset()
-      this.pipeline.add(trimmer, ...functions.pipeline.slice(1))
-
-      trimQueryWords(this.searchPipeline, ...functions.searchPipeline)
+      // The language packs add their trimmer as the first stage of the pipeline
+      const [languageTrimmer] = stages(this.pipeline)
+      useUnicodeTrimmer(this.pipeline, languageTrimmer)
     } else {
-      useUnicodeTrimmer(this.pipeline, lunr.trimmer, lunr.stopWordFilter)
-      trimQueryWords(this.searchPipeline, lunr.stemmer)
+      useUnicodeTrimmer(this.pipeline, lunr.trimmer)
     }
+    prependTrimmer(this.searchPipeline)
 
     for (const key in data) {
       this.add(data[key])
