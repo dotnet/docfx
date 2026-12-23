@@ -31,6 +31,14 @@ public class DocumentBuildParameters
     public MarkdownServiceProperties MarkdownEngineParameters { get; set; } = new();
 
     /// <summary>
+    /// The source folders of the fallback mappings of the group, as full paths: the pages of the
+    /// group that are built from them come from the folder of the default locale, next to the
+    /// pages of the group's own folders. Links between the two are resolved, and the pages
+    /// served untranslated are reported while building.
+    /// </summary>
+    internal List<string> FallbackSourceFolders { get; set; } = [];
+
+    /// <summary>
     /// The definition of the monikers the documentation set covers, used to evaluate
     /// <c>::: moniker range="..."</c> at build time. Null when no moniker definition is
     /// configured.
