@@ -49,6 +49,58 @@ public class DocsetBuildTest : TestBase
                             f => new Func<string>(() => File.ReadAllText(f)));
     }
 
+    [Theory]
+    [InlineData("yml", false)]
+    [InlineData("json", true)]
+    public async Task IgnoreRemoteXrefMapRedirections(string extension, bool throughLocalMap)
+    {
+        var folder = Path.GetFullPath(GetRandomFolder());
+        using var server = BrowserTestServer.CreateServer([("/", folder)], "127.0.0.1", out var url);
+        var remote = $"{url}/root.{extension}";
+        var configuredMap = throughLocalMap ? "maps/parent.yml" : remote;
+        var file = new Uri(CreateFile("local.yml", "references:\n- uid: Local\n  href: https://example.org/local.html", folder));
+        CreateFile("part.yml", "references:\n- uid: Part\n  href: part.html", folder);
+        CreateFile($"root.{extension}", extension == "yml" ? $"""
+            references:
+            - uid: Root
+              href: root.html
+            redirections:
+            - href: part.yml
+            - href: {file.AbsoluteUri}
+            """ : $$"""
+            {
+              "references": [{"uid":"Root", "href":"root.html"}],
+              "redirections": [{"href":"part.yml"}, {"href":"{{file.AbsoluteUri}}"}]
+            }
+            """, folder);
+
+        var listener = new TestLoggerListener();
+        Docfx.Common.Logger.RegisterListener(listener);
+        var outputs = await Build(new()
+        {
+            ["docfx.json"] = $$"""
+                {
+                  "build": {
+                    "content": [{ "files": ["index.md"] }],
+                    "xref": ["{{configuredMap}}"],
+                    "dest": "_site"
+                  }
+                }
+                """,
+            ["maps/parent.yml"] = $"redirections:\n- href: ../shared.yml\n- href: {remote}",
+            ["shared.yml"] = "references:\n- uid: Shared\n  href: https://example.org/shared.html",
+            ["index.md"] = "<xref:Root> <xref:Part> <xref:Local>" + (throughLocalMap ? " <xref:Shared>" : ""),
+        });
+
+        var html = outputs["index.html"]();
+        if (throughLocalMap)
+            Assert.Contains("https://example.org/shared.html", html);
+        Assert.Contains($"{url}/root.html", html);
+        Assert.DoesNotContain($"{url}/part.html", html);
+        Assert.DoesNotContain("https://example.org/local.html", html);
+        Assert.Single(listener.Items, item => item.Message.Contains("redirections") && item.Message.Contains(remote));
+    }
+
     [Fact]
     public static async Task CustomLogo_Override_LogoFromTemplate()
     {
