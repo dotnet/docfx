@@ -107,6 +107,14 @@ The strings of the template are translated with a `token.json` file in a [custom
 }
 ```
 
+A `token.json` translates the strings of the whole build. A site with pages in several
+locales translates the strings of each of them instead, with a `token.<locale>.json` next
+to the `token.json`, e.g. a `token.ja.json` for the pages whose `_lang` is `ja`: the
+strings it defines override the ones of the `token.json` for those pages only, and the
+other pages keep the strings of the `token.json`. The file name is also found in lower
+case, for a locale like `zh-CN`. See
+[translate the UI strings](locales.md#translate-the-ui-strings) for a multi-locale setup.
+
 Search finds the words of every language, e.g. `شروع`. For the [stemming and stop words](https://github.com/MihaiValentin/lunr-languages#readme) of a language other than English, add it to `lunrLanguages` in `main.js`:
 
 ```js
@@ -116,6 +124,8 @@ export default {
 ```
 
 Languages that have no [lunr language](https://github.com/MihaiValentin/lunr-languages#supported-languages), such as Persian, are indexed as they are written. Persian joins the parts of a word with a zero-width non-joiner, e.g. `برنامه‌نویسی`. The parts are indexed as separate words, and a search finds a page by the whole word as well as by one of its parts.
+
+Chinese (`zh`) is supported without a lunr language: add it to `lunrLanguages` and the ideographs of every text are indexed as overlapping pairs of characters, e.g. `欢迎使用` is indexed as `欢迎`, `迎使` and `使用`, so that a word written inside a longer word is found — Chinese writes its words without spaces between them. The stop words of Chinese are removed, and a query is split into the same pairs of characters.
 
 
 ## Custom Template

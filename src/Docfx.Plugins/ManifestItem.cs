@@ -28,6 +28,16 @@ public class ManifestItem
     [JsonPropertyName("group")]
     public string Group { get; set; }
 
+    /// <summary>
+    /// The monikers the page covers: the union of the monikers its
+    /// [moniker zones](https://dotnet.github.io/docfx/docs/markdown.html#moniker-sections)
+    /// evaluate to, in the order they first appear. Null when the page has no zone or the
+    /// build has no moniker definition.
+    /// </summary>
+    [JsonProperty("monikers")]
+    [JsonPropertyName("monikers")]
+    public List<string> Monikers { get; set; }
+
     [Newtonsoft.Json.JsonExtensionData]
     [System.Text.Json.Serialization.JsonExtensionData]
     public Dictionary<string, object> Metadata { get; set; } = [];
