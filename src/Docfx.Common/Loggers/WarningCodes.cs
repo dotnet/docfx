@@ -25,6 +25,11 @@ public static class WarningCodes
         public const string InvalidTocInclude = "InvalidTocInclude";
         public const string InvalidTextDirection = "InvalidTextDirection";
         public const string DuplicateDefaultGroups = "DuplicateDefaultGroups";
+        public const string ConflictingLocales = "ConflictingLocales";
+        public const string UndefinedViewMoniker = "UndefinedViewMoniker";
+        public const string BlankTocPage = "BlankTocPage";
+        public const string MonikerRangeWithoutDefinition = "MonikerRangeWithoutDefinition";
+        public const string EmptyMonikerRange = "EmptyMonikerRange";
     }
 
     public static class Metadata
