@@ -53,7 +53,14 @@ internal class LinkPhaseHandler
                 {
                     Logger.LogDiagnostic($"Processor {hostService.Processor.Name}: Saving...");
                     m.BaseDir = Context.BuildOutputFolder;
-                    if (m.FileAndType.SourceDir != m.FileAndType.DestinationDir)
+
+                    // The routes config maps the output path by the source folder of the
+                    // file, and wins over the src/dest mapping of the files that collected it
+                    if (Context.Routes?.Route((RelativePath)m.File) is { } routed)
+                    {
+                        m.File = routed;
+                    }
+                    else if (m.FileAndType.SourceDir != m.FileAndType.DestinationDir)
                     {
                         m.File = (RelativePath)m.FileAndType.DestinationDir + ((RelativePath)m.File - (RelativePath)m.FileAndType.SourceDir);
                     }

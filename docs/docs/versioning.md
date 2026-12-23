@@ -52,6 +52,34 @@ declares the monikers it covers, moniker sections that don't apply to it are hid
 Custom templates and scripts can also use this attribute to show or hide version-specific
 content.
 
+A whole folder tree can carry its monikers instead of one zone per page: the
+[`monikerRange`](../reference/docfx-json-reference.md#monikerrange) build option maps glob
+patterns to moniker ranges, and every file under a pattern covers the monikers its range
+evaluates to. With the [`routes`](../reference/docfx-json-reference.md#routes) option mapping
+the same folder to a shared output folder, a page of each version is published at one path,
+and the [`monikers` recorded with the page](markdown.md#evaluate-moniker-ranges) tell the
+selector which version it applies to:
+
+```json
+{
+  "build": {
+    "monikerDefinition": "monikers.json",
+    "monikerRange": {
+      "docs/v1/**": "v1.0",
+      "docs/v2/**": ">= v2.0"
+    },
+    "routes": {
+      "docs/v1/": "docs/",
+      "docs/v2/": "docs/"
+    }
+  }
+}
+```
+
+Pages with the same output path are reported as duplicates, so a pattern like the one
+above fits the pages that apply to a single version each; for a page per version under one
+output path, build each version into its own folder as below.
+
 ## Build each version into its own folder
 
 For documentation where each version is built separately, for example API references generated
@@ -120,12 +148,22 @@ of the default group:
 }
 ```
 
-The comparison covers the groups of one build. Builds that run separately per version each
-write the page lists of their own groups, so the lists of all builds combine, but a build
-can't report the pages of the versions it doesn't build.
+The comparison covers the groups of one build. It uses the pages written to each output
+folder, so groups that share an output folder are compared as one documentation set.
+Builds that run separately per version each write the page lists of their own groups, so
+the lists of all builds combine, but a build can't report the pages of the versions it
+doesn't build.
+
+When a version maps the folder of another version into its own output, mark that mapping
+with `"fallback": true`: the build then reports the pages that are served from the other
+version's folder with the `UntranslatedPages` code, in the same way as
+[locales](locales.md#report-pages-served-untranslated).
 
 > [!NOTE]
-> Cross references do not resolve across groups. To resolve xrefs between versions, use
+> Cross references resolve from the [default group](#report-missing-pages): a uid that a
+> group doesn't define resolves to the page of the default group, like a page without a
+> translation resolves to the page of the default locale. To resolve xrefs between versions
+> that are not the default, use
 > [`xref`](links-and-cross-references.md#cross-reference-using-xrefmap) to load the
 > `xrefmap.yml` of another version or docset.
 
@@ -164,6 +202,30 @@ export default {
 Entry URLs are resolved against the manifest URL, so entries can be site-absolute as above, or
 relative to the manifest.
 
+### Write the manifest from the groups
+
+The build can write the manifest for you: when two or more groups don't declare a `locale`
+and the site root serves no pages, a `versions.json` is written next to the output with
+one entry per group — the [label](../reference/docfx-json-reference.md#groups) of the
+group or its name, and the folder the group is built into:
+
+```json
+[
+  { "label": "main", "url": "./main/" },
+  { "label": "v1.0", "url": "./v1.0/" }
+]
+```
+
+Point the `versions` option at the site-root `versions.json`. The entry of a version
+served from the site root can't be derived from the groups — and neither can the
+`versions.json` of a [combined version and locale site](#combining-versions-and-locales) —
+so those are written by hand.
+
+A `versions.json` that the files of the build provide is never overwritten, and a build of
+a single version writes none, so the manifest of sites that run one build per version
+keeps working — write the entries such a build can't derive by hand, and the build leaves
+the file alone.
+
 ### Selecting a version
 
 - The version of the current page is detected from the URL: the entry whose `url` is the
@@ -187,7 +249,8 @@ relative to the manifest.
 Sites can also host one documentation set per locale — a translated language of the docs — with
 a locale selector that works the same way. Build each locale into its own folder with a content
 group and publish a `locales.json` manifest at the site root, see
-[locales](locales.md).
+[locales](locales.md). Versions with incomplete coverage can map the folder of another version
+the same way locales do — see [incomplete translations](locales.md#incomplete-translations).
 
 ## Selecting a moniker
 
