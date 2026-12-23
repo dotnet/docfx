@@ -1,0 +1,38 @@
+### YamlMime:ManagedReference
+items:
+- uid: Inheritance.Base`1
+  commentId: T:Inheritance.Base`1
+  id: Base`1
+  parent: Inheritance
+  children:
+  - Inheritance.Base`1.Get(`0)
+  langs:
+  - csharp
+  name: Base<T>
+  nameWithType: Base<T>
+  fullName: Inheritance.Base<T>
+  type: Class
+  assemblies:
+  - TestLibrary
+  namespace: Inheritance
+  summary: A generic base class.
+  syntax:
+    content: public class Base<T>
+  inheritance:
+  - System.Object
+- uid: Inheritance.Base`1.Get(`0)
+  commentId: M:Inheritance.Base`1.Get(`0)
+  id: Get(`0)
+  parent: Inheritance.Base`1
+  langs:
+  - csharp
+  name: Get(T)
+  nameWithType: Base<T>.Get(T)
+  fullName: Inheritance.Base<T>.Get(T)
+  type: Method
+  assemblies:
+  - TestLibrary
+  namespace: Inheritance
+  summary: Gets the stored value for an item.
+  syntax:
+    content: public T Get(T item)

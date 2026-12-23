@@ -1163,7 +1163,6 @@
   "extensionMethods": [
     {
       "uid": "CatLibrary.Core.ContainersRefType.CatLibrary.Core.Issue231.Bar",
-      "isEii": false,
       "isExtensionMethod": false,
       "parent": "CatLibrary.Core.Issue231",
       "definition": "CatLibrary.Core.Issue231.Bar(CatLibrary.Core.ContainersRefType)",
@@ -1208,11 +1207,14 @@
           "value": "<a class=\"xref\" href=\"CatLibrary.Core.Issue231.html#CatLibrary_Core_Issue231_Bar_CatLibrary_Core_ContainersRefType_\">Bar</a>(<a class=\"xref\" href=\"CatLibrary.Core.ContainersRefType.html\">ContainersRefType</a>)"
         }
       ],
-      "level": 0
+      "level": 0,
+      "summary": null,
+      "type": "method",
+      "platform": null,
+      "isEii": false
     },
     {
       "uid": "CatLibrary.Core.ContainersRefType.CatLibrary.Core.Issue231.Foo",
-      "isEii": false,
       "isExtensionMethod": false,
       "parent": "CatLibrary.Core.Issue231",
       "definition": "CatLibrary.Core.Issue231.Foo(CatLibrary.Core.ContainersRefType)",
@@ -1257,7 +1259,11 @@
           "value": "<a class=\"xref\" href=\"CatLibrary.Core.Issue231.html#CatLibrary_Core_Issue231_Foo_CatLibrary_Core_ContainersRefType_\">Foo</a>(<a class=\"xref\" href=\"CatLibrary.Core.ContainersRefType.html\">ContainersRefType</a>)"
         }
       ],
-      "level": 0
+      "level": 0,
+      "summary": null,
+      "type": "method",
+      "platform": null,
+      "isEii": false
     }
   ],
   "_appName": "Seed",

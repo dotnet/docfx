@@ -111,6 +111,23 @@ public class ManagedReferenceDocumentProcessorTest : TestBase
     }
 
     [Fact]
+    public void ProcessMrefWithGenericBaseShouldFillInheritedMembers()
+    {
+        FileCollection files = new(_defaultFiles);
+        files.RemoveAll(s => true);
+        files.Add(DocumentType.Article, ["TestData/mref/Inheritance.Base`1.yml", "TestData/mref/Inheritance.Derived.yml"], "TestData/");
+        BuildDocument(files);
+
+        var outputRawModelPath = GetRawModelFilePath("Inheritance.Derived.yml");
+        Assert.True(File.Exists(outputRawModelPath));
+        var model = JsonUtility.Deserialize<ApiBuildOutput>(outputRawModelPath);
+        var member = Assert.Single(model.InheritedMembers);
+        Assert.Equal("Inheritance.Base{System.String}.Get(System.String)", member.Uid);
+        Assert.Equal("method", member.Metadata["type"].ToString());
+        Assert.Contains("Gets the stored value for an item.", member.Metadata["summary"].ToString());
+    }
+
+    [Fact]
     public void ProcessMrefWithXRefMapShouldSucceed()
     {
         var files = new FileCollection(_defaultFiles);
