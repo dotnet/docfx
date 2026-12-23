@@ -151,6 +151,9 @@ test('the index analyzes the words of every loaded language', async() => {
 
   const index = createIndex(docs, languages)
 
+  // The trimmer of docfx replaces the trimmer of the language packs, and also cleans the words of a query first
+  assert.deepStrictEqual(((index as unknown as { pipeline: lunr.Pipeline }).pipeline.toJSON() as unknown as string[])[0], 'docfx-trimmer')
+
   // Arabic words are stemmed, so that a search for "book" finds "the book"
   assert.deepStrictEqual(refs(index, '+كتاب'), ['ar.html'])
   assert.deepStrictEqual(refs(index, '+مدرسة'), ['ar.html'])
