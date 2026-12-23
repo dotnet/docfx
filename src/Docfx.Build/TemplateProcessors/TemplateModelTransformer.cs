@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Concurrent;
 using System.Web;
 using Docfx.Common;
 using Docfx.Plugins;
@@ -11,6 +12,7 @@ namespace Docfx.Build.Engine;
 public class TemplateModelTransformer
 {
     private const string GlobalVariableKey = "__global";
+    private const string LangKey = "_lang";
     private const int MaxInvalidXrefMessagePerFile = 10;
 
     private readonly DocumentBuildContext _context;
@@ -18,6 +20,7 @@ public class TemplateModelTransformer
     private readonly TemplateCollection _templateCollection;
     private readonly RendererLoader _rendererLoader;
     private readonly IDictionary<string, object> _globalVariables;
+    private readonly ConcurrentDictionary<string, IDictionary<string, object>> _localeGlobalVariables = new(StringComparer.OrdinalIgnoreCase);
 
     public TemplateModelTransformer(DocumentBuildContext context, TemplateCollection templateCollection, ApplyTemplateSettings settings, IDictionary<string, object> globals)
     {
@@ -232,7 +235,39 @@ public class TemplateModelTransformer
             Logger.LogWarning($"Data model contains key {GlobalVariableKey}, {GlobalVariableKey} is to keep system level global metadata and is not allowed to overwrite. The {GlobalVariableKey} property inside data model will be ignored.");
         }
 
-        model[GlobalVariableKey] = new Dictionary<string, object>(_globalVariables);
+        model[GlobalVariableKey] = new Dictionary<string, object>(GetGlobalVariables(model));
+    }
+
+    /// <summary>
+    /// The global variables of a page: the UI strings of the build, or the UI strings of the
+    /// locale of the page when the template defines them — a
+    /// <c>token.&lt;locale&gt;.json</c> next to its <c>token.json</c>, e.g. <c>token.ja.json</c>
+    /// for a page whose <c>_lang</c> is <c>ja</c>, which overrides the strings it defines.
+    /// </summary>
+    private IDictionary<string, object> GetGlobalVariables(IDictionary<string, object> model)
+    {
+        if (model.TryGetValue(LangKey, out var value) && value is string { Length: > 0 } locale)
+        {
+            return _localeGlobalVariables.GetOrAdd(locale, LoadLocaleGlobalVariables);
+        }
+
+        return _globalVariables;
+
+        IDictionary<string, object> LoadLocaleGlobalVariables(string lang)
+        {
+            var tokens = TemplateProcessorUtility.LoadLocaleTokens(_templateCollection.Reader, lang);
+            if (tokens is not { Count: > 0 })
+            {
+                return _globalVariables;
+            }
+
+            var merged = new Dictionary<string, object>(_globalVariables);
+            foreach (var (key, value) in tokens)
+            {
+                merged[key] = value;
+            }
+            return merged;
+        }
     }
 
     private static IDictionary<string, object> ConvertObjectToDictionary(object model)
@@ -386,6 +421,11 @@ public class TemplateModelTransformer
         var anchorFromNode = link.GetAttributeValue("anchor", null);
         var segments = anchorFromNode ?? UriUtility.GetQueryStringAndFragment(originalHref);
         link.Attributes.Remove("anchor");
+
+        // The view of a link, e.g. `?view=net-8.0`, tells the moniker selection of the
+        // target page which moniker it applies to: check it against the moniker definition
+        ValidateViewMoniker(link, segments, sourceFilePath);
+
         if (RelativePath.TryParse(path) == null)
         {
             if (!string.IsNullOrEmpty(anchorFromNode))
@@ -401,5 +441,63 @@ public class TemplateModelTransformer
         link.SetAttributeValue(
             attribute,
             href == null ? fli.Href + segments : UriUtility.MergeHref(href, segments));
+    }
+
+    /// <summary>
+    /// Reports a `view` query string of a link that the moniker definition doesn't contain,
+    /// e.g. <c>?view=net-9.0</c> for a definition of <c>net-7.0</c> and <c>net-8.0</c>: the
+    /// reader's moniker selection of the target page would not follow the link.
+    /// </summary>
+    private void ValidateViewMoniker(HtmlNode link, string segments, string sourceFilePath)
+    {
+        var definition = _context.MonikerDefinition;
+        if (definition == null || string.IsNullOrEmpty(segments))
+        {
+            return;
+        }
+
+        var view = GetView(segments);
+        if (view == null)
+        {
+            return;
+        }
+
+        if (definition.Monikers.Any(moniker => string.Equals(moniker.MonikerName, view, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        var file = link.GetAttributeValue("sourceFile", null) ?? sourceFilePath;
+        var line = link.GetAttributeValue("sourceStartLineNumber", 0);
+        Logger.LogWarning(
+            $"The view \"{view}\" of the link is not a moniker the moniker definition contains.",
+            null,
+            file,
+            line > 0 ? line.ToString() : null,
+            WarningCodes.Build.UndefinedViewMoniker);
+    }
+
+    /// <summary>
+    /// The value of the `view` parameter of a query string, e.g. `net-8.0` for
+    /// <c>?view=net-8.0</c>. Null when the query string has none.
+    /// </summary>
+    private static string GetView(string segments)
+    {
+        var parameters = HttpUtility.UrlDecode(UriUtility.GetQueryString(segments));
+        if (string.IsNullOrEmpty(parameters))
+        {
+            return null;
+        }
+
+        foreach (var parameter in parameters.TrimStart('?').Split('&'))
+        {
+            var index = parameter.IndexOf('=');
+            if (index > 0 && parameter[..index].Equals("view", StringComparison.OrdinalIgnoreCase))
+            {
+                return parameter[(index + 1)..];
+            }
+        }
+
+        return null;
     }
 }
