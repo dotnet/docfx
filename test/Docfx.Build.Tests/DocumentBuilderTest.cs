@@ -889,9 +889,10 @@ exports.getOptions = function (){
     }
 
     [Fact]
-    public void TestLinkToAFileFromAnotherFolderMappedToTheSameDestination()
+    public void TestLinkToAFileFromAFallbackFolder()
     {
-        // The folder of a locale takes the pages that it doesn't translate from the folder of the default locale
+        // The folder of a locale takes the pages that it doesn't translate from the folder of the
+        // default locale, whose mapping is marked as the fallback
         var toc = CreateFile("ja/toc.yml",
         [
             "- name: Home",
@@ -923,7 +924,7 @@ exports.getOptions = function (){
         Init();
         try
         {
-            BuildDocument(files, [], templateFolder: _templateFolder);
+            BuildDocument(files, [], templateFolder: _templateFolder, fallbackSourceFolder: _inputFolder + "/en");
 
             // The links are resolved to the files that the other folder is generated to
             Assert.DoesNotContain(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink);
@@ -946,7 +947,7 @@ exports.getOptions = function (){
     }
 
     [Fact]
-    public void TestIncludeATocFromAnotherFolderMappedToTheSameDestination()
+    public void TestIncludeATocFromAFallbackFolder()
     {
         // A locale includes the tables of contents of the API reference, which it doesn't translate
         var toc = CreateFile("ja/toc.yml",
@@ -973,7 +974,7 @@ exports.getOptions = function (){
         Init();
         try
         {
-            BuildDocument(files, [], templateFolder: _templateFolder);
+            BuildDocument(files, [], templateFolder: _templateFolder, fallbackSourceFolder: _inputFolder + "/en");
 
             Assert.DoesNotContain(Listener.Items, item => item.Code is WarningCodes.Build.InvalidFileLink or WarningCodes.Build.InvalidTocInclude);
             var model = JsonUtility.Deserialize<TocItemViewModel>(Path.Combine(_outputFolder, "toc.raw.json"));
@@ -982,6 +983,45 @@ exports.getOptions = function (){
             Assert.Equal("api/intro.html", model.Items[0].TopicHref);
             Assert.Equal("reference/index.html", model.Items[1].TopicHref);
             Assert.Equal("articles/article.html", model.Items[2].Items[0].TopicHref);
+        }
+        finally
+        {
+            CleanUp();
+        }
+    }
+
+    [Fact]
+    public void TestLinkToAFileFromAnotherFolderIsNotResolvedWithoutTheFallbackMarker()
+    {
+        // Two folders that only share a destination are not fallbacks of each other: a link is
+        // resolved from the folder of the file only, as before
+        var home = CreateFile("ja/index.md",
+        [
+            "# Home",
+            "",
+            "[Guide](guide/intro.md)",
+        ], _inputFolder);
+        var guide = CreateFile("en/guide/intro.md",
+        [
+            "# Guide",
+            "",
+            "Back to [Home](../index.md).",
+        ], _inputFolder);
+
+        var files = new FileCollection(Directory.GetCurrentDirectory());
+        files.Add(DocumentType.Article, [home], _inputFolder + "/ja", ".");
+        files.Add(DocumentType.Article, [guide], _inputFolder + "/en", ".");
+
+        CreateFile("conceptual.html.primary.tmpl", "{{{conceptual}}}", _templateFolder);
+        Init();
+        try
+        {
+            BuildDocument(files, [], templateFolder: _templateFolder);
+
+            Assert.Contains(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink && item.Message.Contains("ja/guide/intro.md"));
+            Assert.Contains(Listener.Items, item => item.Code == WarningCodes.Build.InvalidFileLink && item.Message.Contains("en/index.md"));
+            Assert.Contains("""<a href="guide/intro.md">Guide</a>""", File.ReadAllText(Path.Combine(_outputFolder, "index.html")));
+            Assert.Contains("""<a href="../index.md">Home</a>""", File.ReadAllText(Path.Combine(_outputFolder, "guide/intro.html")));
         }
         finally
         {
@@ -1037,7 +1077,8 @@ exports.getOptions = function (){
         Dictionary<string, object> metadata = null,
         ApplyTemplateSettings applyTemplateSettings = null,
         string templateFolder = null,
-        string versionDir = null)
+        string versionDir = null,
+        string fallbackSourceFolder = null)
     {
         using var builder = new DocumentBuilder(LoadAssemblies(), []);
         if (applyTemplateSettings == null)
@@ -1055,6 +1096,7 @@ exports.getOptions = function (){
             TemplateDir = templateFolder,
             VersionDir = versionDir,
             XRefMaps = ["TestData/xrefmap.yml"],
+            FallbackSourceFolders = fallbackSourceFolder == null ? [] : [Path.GetFullPath(fallbackSourceFolder)],
         };
         builder.Build(parameters);
     }

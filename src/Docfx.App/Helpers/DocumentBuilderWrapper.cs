@@ -232,6 +232,15 @@ internal static class DocumentBuilderWrapper
                 GlobUtility.ExpandFileMapping(baseDirectory, pair.Value.GetFileMapping(FileMappingType.Resource)));
             p.VersionName = pair.Key;
             p.RootTocPath = pair.Value.RootTocPath;
+
+            // The source folders of the fallback mappings of the group, to resolve the links
+            // between their pages and the pages of the group's own folders
+            p.FallbackSourceFolders =
+            [
+                .. (pair.Value.GetFileMapping(FileMappingType.Content)?.Items ?? [])
+                    .Where(item => item.Fallback == true && !string.IsNullOrEmpty(item.Src))
+                    .Select(item => Path.GetFullPath(Path.Combine(baseDirectory, item.Src))),
+            ];
             result.Add(p);
         }
 
