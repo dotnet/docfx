@@ -7,6 +7,7 @@ using System.Collections.Immutable;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
 using Docfx.Exceptions;
+using Docfx.MarkdigEngine.Extensions;
 using Docfx.Plugins;
 
 namespace Docfx.Build.Engine;
@@ -22,9 +23,10 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         VersionName = parameters.VersionName;
         ApplyTemplateSettings = parameters.ApplyTemplateSettings;
         HrefGenerator = parameters.ApplyTemplateSettings?.HrefGenerator;
-        AllSourceFiles = GetAllSourceFiles(parameters.Files.EnumerateFiles());
+        AllSourceFiles = GetAllSourceFiles(parameters.Files.EnumerateFiles(), parameters.FallbackSourceFolders);
         GroupInfo = parameters.GroupInfo;
         MaxParallelism = parameters.MaxParallelism;
+        FallbackXRefSpecs = parameters.FallbackXRefSpecs;
 
         if (parameters.XRefMaps.Length > 0)
         {
@@ -77,7 +79,7 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         VersionName = versionName;
         ApplyTemplateSettings = applyTemplateSetting;
         HrefGenerator = applyTemplateSetting?.HrefGenerator;
-        AllSourceFiles = GetAllSourceFiles(allSourceFiles);
+        AllSourceFiles = GetAllSourceFiles(allSourceFiles, []);
         ExternalReferencePackages = externalReferencePackages;
         GroupInfo = groupInfo;
         MaxParallelism = maxParallelism;
@@ -123,6 +125,25 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
     public ConcurrentDictionary<string, string> FileMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
     public ConcurrentDictionary<string, XRefSpec> XRefSpecMap { get; } = new();
+
+    /// <summary>
+    /// The uids the default group of the build defines, as the fallback of the uids of this
+    /// group: a uid that this group doesn't define resolves to the page of the default
+    /// group. Null for the default group itself and for builds without one.
+    /// </summary>
+    public ConcurrentDictionary<string, XRefSpec> FallbackXRefSpecs { get; }
+
+    /// <summary>
+    /// The monikers the pages of the build cover, by file key: the union of the monikers
+    /// their moniker zones evaluate to.
+    /// </summary>
+    public ConcurrentDictionary<string, List<string>> FileMonikers { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
+
+    /// <summary>
+    /// The definition of the monikers the documentation set covers. Null when no moniker
+    /// definition is configured.
+    /// </summary>
+    public MonikerDefinition MonikerDefinition { get; set; }
 
     public ConcurrentDictionary<string, HashSet<string>> TocMap { get; } = new(FilePathComparer.OSPlatformSensitiveStringComparer);
 
@@ -265,13 +286,36 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         {
             throw new ArgumentException("Key cannot be empty.", nameof(key));
         }
-        return FileMap.GetValueOrDefault(key);
+
+        var filePath = FileMap.GetValueOrDefault(key);
+        if (filePath != null)
+        {
+            return filePath;
+        }
+
+        // A file from another folder is registered under the path it has there, while its output
+        // file is registered under its own path
+        if (AllSourceFiles.TryGetValue(key, out var file))
+        {
+            return FileMap.GetValueOrDefault(((RelativePath)file.File).GetPathFromWorkingFolder());
+        }
+
+        return null;
     }
 
     // TODO: use this method instead of directly accessing FileMap
     public void SetFilePath(string key, string filePath)
     {
         FileMap[key] = filePath;
+    }
+
+    /// <summary>
+    /// The monikers the page covers, from the moniker zones of its content, evaluated
+    /// against the moniker definition of the build.
+    /// </summary>
+    public IReadOnlyList<string> GetFileMonikers(string key)
+    {
+        return FileMonikers.GetValueOrDefault(key);
     }
 
     public string UpdateHref(string href)
@@ -388,6 +432,13 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
             return xref;
         }
 
+        // A uid that no page of this group defines resolves from the default group, the
+        // source the closest to this documentation set, before the external xref maps
+        if (FallbackXRefSpecs != null && FallbackXRefSpecs.TryGetValue(uid, out xref))
+        {
+            return xref;
+        }
+
         if (ExternalXRefSpec.TryGetValue(uid, out xref))
         {
             return xref;
@@ -463,7 +514,7 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
         return _tableOfContents.Values.ToImmutableList();
     }
 
-    private static ImmutableDictionary<string, FileAndType> GetAllSourceFiles(IEnumerable<FileAndType> allSourceFiles)
+    private static ImmutableDictionary<string, FileAndType> GetAllSourceFiles(IEnumerable<FileAndType> allSourceFiles, IEnumerable<string> fallbackSourceFolders)
     {
         var dict = new Dictionary<string, FileAndType>(FilePathComparer.OSPlatformSensitiveStringComparer);
         foreach (var item in allSourceFiles)
@@ -499,8 +550,67 @@ public sealed class DocumentBuildContext : IDocumentBuildContext
             }
             dict[path] = item;
         }
+        AddFilesFromOtherFolders(dict, fallbackSourceFolders);
         return dict.ToImmutableDictionary(FilePathComparer.OSPlatformSensitiveStringComparer);
     }
+
+    /// <summary>
+    /// Registers the files of the fallback folders of a destination also under the path they would
+    /// have in the other source folders of the destination, and the files of these folders under
+    /// their path in a fallback folder, as long as no file has that path. A link is resolved from
+    /// the folder of the file that contains it, so this makes the pages that a locale doesn't
+    /// translate reachable from its own pages, and its translated pages from the folder of the
+    /// default locale. Source folders that only share a destination are left alone.
+    /// </summary>
+    private static void AddFilesFromOtherFolders(Dictionary<string, FileAndType> sourceFiles, IEnumerable<string> fallbackSourceFolders)
+    {
+        if (!fallbackSourceFolders.Any())
+        {
+            return;
+        }
+
+        var files = sourceFiles.Values.Where(f => f.Type != DocumentType.Overwrite).ToArray();
+
+        // The source folders that each destination is mapped from
+        var sources = files
+            .GroupBy(f => (RelativePath)f.DestinationDir)
+            .ToDictionary(group => group.Key, group => group.Select(f => f.SourceDir).Distinct().ToArray());
+        if (sources.Values.All(folders => folders.Length <= 1))
+        {
+            return;
+        }
+
+        var fallbackFolders = new HashSet<string>(
+            fallbackSourceFolders.Select(FolderKey),
+            FilePathComparer.OSPlatformSensitiveStringComparer);
+
+        // Whether the files of each source folder come from a fallback mapping
+        var fromFallback = files
+            .GroupBy(f => f.SourceDir)
+            .ToDictionary(
+                group => group.Key,
+                group => fallbackFolders.Contains(FolderKey(Path.Combine(group.First().BaseDir, group.Key))));
+
+        foreach (var file in files)
+        {
+            // The path of the file from its source folder is also its path from the destination
+            var pathFromDestination = (RelativePath)file.File - (RelativePath)file.SourceDir;
+            foreach (var source in sources[(RelativePath)file.DestinationDir])
+            {
+                // A file is found from another folder only through a fallback mapping: that of
+                // the file or that of the other folder
+                if (source != file.SourceDir && fromFallback[source] != fromFallback[file.SourceDir])
+                {
+                    sourceFiles.TryAdd(((RelativePath)source + pathFromDestination).GetPathFromWorkingFolder(), file);
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// A folder as a full path without its ending separator, to tell folders apart.
+    /// </summary>
+    private static string FolderKey(string folder) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
 
     private static XRefSpec GetExternalReference(ExternalReferencePackageCollection externalReferences, string uid)
     {
