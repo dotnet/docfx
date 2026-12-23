@@ -10,10 +10,10 @@ import { createIndex, SearchHit } from './search-index'
 import { loadLanguages } from './search-languages'
 
 /**
- * Indexes that were built before this version are not reused: e.g. older versions of docfx
- * did not index words in languages other than English.
+ * Indexes that were built before this version are not reused: e.g. this version indexes
+ * the ideographs of Chinese as overlapping pairs of characters.
  */
-const indexVersion = 2
+const indexVersion = 3
 
 let search: (q: string) => SearchHit[]
 

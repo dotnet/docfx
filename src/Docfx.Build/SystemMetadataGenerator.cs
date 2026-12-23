@@ -2,7 +2,6 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using Docfx.Common;
-using Docfx.Plugins;
 
 using CommonConstants = Docfx.DataContracts.Common.Constants;
 
@@ -10,10 +9,10 @@ namespace Docfx.Build.Engine;
 
 internal sealed class SystemMetadataGenerator
 {
-    private readonly IDocumentBuildContext _context;
+    private readonly DocumentBuildContext _context;
     private readonly Dictionary<string, FileInfo> _toc;
 
-    public SystemMetadataGenerator(IDocumentBuildContext context)
+    public SystemMetadataGenerator(DocumentBuildContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
@@ -38,19 +37,25 @@ internal sealed class SystemMetadataGenerator
         var fileWithoutWorkingFolder = file.RemoveWorkingFolder();
         attrs.Path = fileWithoutWorkingFolder;
 
-        if (!string.IsNullOrEmpty(_context.VersionName))
+        // The version of the file: the group it was collected for in a one-round build,
+        // the one of the round otherwise
+        var fileGroup = _context.GetFileGroup(item.Key);
+        var versionName = fileGroup?.Group?.Name ?? _context.VersionName;
+        var versionFolder = fileGroup?.Group?.Destination ?? _context.VersionFolder;
+        if (!string.IsNullOrEmpty(versionName))
         {
-            attrs.Version = _context.VersionName;
-            attrs.VersionPath = _context.VersionFolder;
+            attrs.Version = versionName;
+            attrs.VersionPath = versionFolder;
         }
 
         // 1. Root Toc is specified by RootTocKey, or by default in the top directory of output folder
-        if (!string.IsNullOrEmpty(_context.RootTocPath))
+        var rootTocPath = fileGroup?.RootTocPath ?? _context.RootTocPath;
+        if (!string.IsNullOrEmpty(rootTocPath))
         {
-            attrs.NavKey = _context.RootTocPath;
-            var rootTocPath = ((RelativePath)_context.RootTocPath).RemoveWorkingFolder();
-            attrs.NavPath = rootTocPath;
-            attrs.NavRel = rootTocPath.MakeRelativeTo(file);
+            attrs.NavKey = rootTocPath;
+            var rootToc = ((RelativePath)rootTocPath).RemoveWorkingFolder();
+            attrs.NavPath = rootToc;
+            attrs.NavRel = rootToc.MakeRelativeTo(file);
         }
         else
         {
