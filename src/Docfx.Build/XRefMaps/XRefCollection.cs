@@ -56,7 +56,17 @@ internal sealed class XRefCollection
                 try
                 {
                     IXRefContainer container = await task;
-                    if (!container.IsEmbeddedRedirections)
+                    if (uri.IsAbsoluteUri && !uri.IsFile)
+                    {
+                        if (container is XRefMap { Redirections.Count: > 0 } map)
+                        {
+                            // UID lookup also follows redirections between maps already in the collection.
+                            map.Redirections = null;
+                            var source = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
+                            Logger.LogWarning($"Ignoring redirections in remote xref map '{source}'. List additional maps in 'build.xref' in docfx.json.");
+                        }
+                    }
+                    else if (!container.IsEmbeddedRedirections)
                     {
                         AddToDownloadList(
                             from r in container.GetRedirections()
@@ -99,6 +109,11 @@ internal sealed class XRefCollection
             if (uri.IsAbsoluteUri)
             {
                 return uri;
+            }
+            if (!baseUri.IsAbsoluteUri)
+            {
+                var path = RelativePath.Parse(href).BasedOn(RelativePath.Parse(baseUri.OriginalString));
+                return new Uri(path, UriKind.Relative);
             }
             return new Uri(baseUri, uri);
         }
