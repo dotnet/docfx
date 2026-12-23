@@ -162,6 +162,9 @@ public sealed class DocumentBuilder : IDisposable
         // report of the pages missing from a version or locale
         PageListGenerator.Generate(parameters, generatedManifest);
 
+        // The root page that redirects the reader to the locale of their browser
+        RootRedirectGenerator.Generate(generatedManifest);
+
         generatedManifest.Files.Sort((a, b) => (a.SourceRelativePath ?? "").CompareTo(b.SourceRelativePath ?? ""));
         generatedManifest.DocfxVersion = typeof(DocumentBuilder).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>().InformationalVersion;
         JsonUtility.Serialize("manifest.json", generatedManifest, indented: true);

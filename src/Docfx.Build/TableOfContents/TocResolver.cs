@@ -1,6 +1,7 @@
 ﻿// Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System.Collections.Immutable;
 using System.Web;
 using Docfx.Common;
 using Docfx.DataContracts.Common;
@@ -11,11 +12,27 @@ namespace Docfx.Build.TableOfContents;
 class TocResolver
 {
     private readonly Dictionary<string, TocItemInfo> _collection;
+    private readonly ImmutableDictionary<string, FileAndType> _sourceFiles;
     private readonly Dictionary<FileAndType, TocItemInfo> _notInProjectTocCache = [];
 
-    public TocResolver(Dictionary<string, TocItemInfo> collection)
+    public TocResolver(Dictionary<string, TocItemInfo> collection, ImmutableDictionary<string, FileAndType> sourceFiles = null)
     {
         _collection = collection;
+        _sourceFiles = sourceFiles;
+    }
+
+    /// <summary>
+    /// The file of the TOC, or the file of another folder that is generated to the path of the TOC.
+    /// </summary>
+    private FileAndType GetTocFile(FileAndType file)
+    {
+        if (_sourceFiles != null &&
+            !_collection.ContainsKey(file.FullPath) &&
+            _sourceFiles.TryGetValue(((RelativePath)file.File).GetPathFromWorkingFolder(), out FileAndType fromOtherFolder))
+        {
+            return fromOtherFolder;
+        }
+        return file;
     }
 
     public TocItemInfo Resolve(string file)
@@ -93,7 +110,7 @@ class TocResolver
         if (!string.IsNullOrEmpty(item.TocHref) && (tocHrefType == HrefType.MarkdownTocFile || tocHrefType == HrefType.YamlTocFile))
         {
             var tocFilePath = (RelativePath)file.File + (RelativePath)item.TocHref;
-            var tocFile = file.ChangeFile(tocFilePath);
+            var tocFile = GetTocFile(file.ChangeFile(tocFilePath));
             if (!_collection.TryGetValue(tocFile.FullPath, out tocFileModel))
             {
                 var message = $"Unable to find {item.TocHref}. Make sure the file is included in config file docfx.json!";
@@ -164,14 +181,14 @@ class TocResolver
                         var relativeFolder = (RelativePath)file.File + (RelativePath)item.Href;
                         var tocFilePath = relativeFolder + (RelativePath)Constants.TableOfContents.YamlTocFileName;
 
-                        var tocFile = file.ChangeFile(tocFilePath);
+                        var tocFile = GetTocFile(file.ChangeFile(tocFilePath));
 
                         // First, try finding toc.yml under the relative folder
                         // Second, try finding toc.md under the relative folder
                         if (!_collection.TryGetValue(tocFile.FullPath, out tocFileModel))
                         {
                             tocFilePath = relativeFolder + (RelativePath)Constants.TableOfContents.MarkdownTocFileName;
-                            tocFile = file.ChangeFile(tocFilePath);
+                            tocFile = GetTocFile(file.ChangeFile(tocFilePath));
                             if (!_collection.TryGetValue(tocFile.FullPath, out tocFileModel))
                             {
                                 var message =
@@ -224,7 +241,7 @@ class TocResolver
 
                     var href = (RelativePath)item.Href;
                     var tocFilePath = (RelativePath)file.File + href;
-                    var tocFile = file.ChangeFile(tocFilePath);
+                    var tocFile = GetTocFile(file.ChangeFile(tocFilePath));
                     stack.Push(file);
                     var referencedToc = GetReferencedToc(tocFile, stack);
                     stack.Pop();
