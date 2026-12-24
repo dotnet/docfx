@@ -186,6 +186,69 @@ public class DocsetBuildTest : TestBase
         Assert.Equal("docfx.json", metadata.GetProperty("meta3").GetString());
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CommandLineMetadataOverridesGlobalMetadataFiles(bool buildCommand)
+    {
+        var folder = GetRandomFolder();
+        var config = CreateFile("docfx.json",
+            """
+            {
+                "build": {
+                    "content": [{ "files": [ "*.md" ] }],
+                    "dest": "_site",
+                    "exportRawModel": true,
+                    "globalMetadataFiles": ["global.json"],
+                    "globalMetadata": {
+                        "meta1": "docfx.json",
+                        "meta2": "docfx.json",
+                        "meta3": "docfx.json"
+                    }
+                }
+            }
+            """, folder);
+        CreateFile("global.json", """{ "meta1": "global.json", "meta2": "global.json" }""", folder);
+        CreateFile("index.md", "", folder);
+
+        string[] args = [config, "-m", "meta1=command line"];
+        Assert.Equal(0, Program.Main(buildCommand ? ["build", .. args] : args));
+
+        var metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "_site", "index.raw.json"))).RootElement;
+        Assert.Equal("command line", metadata.GetProperty("meta1").GetString());
+        Assert.Equal("global.json", metadata.GetProperty("meta2").GetString());
+        Assert.Equal("docfx.json", metadata.GetProperty("meta3").GetString());
+    }
+
+    [Fact]
+    public void CommandLineMetadataKeepsPdfTocHeadingDepthReadable()
+    {
+        var folder = GetRandomFolder();
+        var config = CreateFile("docfx.json",
+            """
+            {
+                "build": {
+                    "content": ["*.md", "*.yml"],
+                    "template": ["default", "modern"],
+                    "dest": "_site",
+                    "globalMetadataFiles": ["global.json"]
+                }
+            }
+            """, folder);
+        CreateFile("global.json", """{ "pdf": false, "pdfTocHeadingDepth": 2 }""", folder);
+        CreateFile("index.md", "# Home", folder);
+        CreateFile("toc.yml", "- href: index.md", folder);
+
+        try
+        {
+            Assert.Equal(0, Program.Main([config, "-m", "pdfTocHeadingDepth=2"]));
+        }
+        finally
+        {
+            Docfx.Common.Logger.ResetCount();
+        }
+    }
+
     [Fact]
     public static async Task Build_With_File_Metadata_Files()
     {

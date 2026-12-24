@@ -107,6 +107,7 @@ internal class BuildCommand : AsyncCommand<BuildCommandOptions>
                 {
                     var (key, value) = ParseMetadata(metadata);
                     config.GlobalMetadata[key] = value;
+                    config.CommandLineMetadata[key] = value;
                 }
             }
 

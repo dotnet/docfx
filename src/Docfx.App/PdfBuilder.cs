@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Docfx.Build;
 using Docfx.Common;
 using Docfx.Plugins;
@@ -73,6 +74,7 @@ static class PdfBuilder
         public bool pdfHeaderFooterOnToc { get; init; }
 
         public string? pdfTocSource { get; init; }
+        [JsonNumberHandling(JsonNumberHandling.AllowReadingFromString)]
         public int pdfTocHeadingDepth { get; init; } = 3;
     }
 
