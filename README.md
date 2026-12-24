@@ -52,7 +52,7 @@ We welcome code contributions through pull requests, issues tagged as **[`help-w
 
 ### Prerequisites
 
-- Install [Visual Studio 2022 (Community or higher)](https://www.visualstudio.com/) and make sure you have the latest updates.
+- If you build with Visual Studio, install [Visual Studio 2026](https://www.visualstudio.com/) version 18.12 or later (Community or higher).
 - Install [.NET SDK](https://dotnet.microsoft.com/download/dotnet) 10.x, and 11.x.
 - Install NodeJS (24.x.x).
 
@@ -61,7 +61,7 @@ We welcome code contributions through pull requests, issues tagged as **[`help-w
 - Build site templates in `templates` directory:
   - Run `npm install` to restore npm dependencies.
   - Run `npm run build` to build the templates.
-- Run `dotnet build` to build the project or use Visual Studio to build `docfx.sln`.
+- Run `dotnet build` to build the project or use Visual Studio to build `docfx.slnx`.
 - Run `dotnet test` to test the project or use Visual Studio test explorer.
   - Run `git lfs checkout` to checkout files for snapshot testing
 
