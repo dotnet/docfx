@@ -261,6 +261,11 @@ internal static class DocumentBuilderWrapper
             }
         }
 
+        foreach (var (key, value) in config.CommandLineMetadata)
+        {
+            result[key] = value;
+        }
+
         return result.ToImmutableDictionary();
     }
 

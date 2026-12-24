@@ -75,6 +75,11 @@ internal class BuildJsonConfig
     public ListWithStringFallback GlobalMetadataFiles { get; set; } = [];
 
     /// <summary>
+    /// Global metadata from the command line, which overrides <see cref="GlobalMetadata"/> and <see cref="GlobalMetadataFiles"/>.
+    /// </summary>
+    internal Dictionary<string, object> CommandLineMetadata { get; } = [];
+
+    /// <summary>
     /// Metadata that applies to some specific files.
     /// The key is the metadata name.
     /// For each item of the value:
