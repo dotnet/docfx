@@ -77,6 +77,13 @@ article {
   @page {
     margin: .4in;
   }
+
+  // Remove shadows, because Chromium stores each blurred shadow as an image in the PDF.
+  // Keep those of table cells, which Bootstrap uses to color rows.
+  :not(.table > * > * > *), ::before, ::after {
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
 }
 
 .pdftoc {

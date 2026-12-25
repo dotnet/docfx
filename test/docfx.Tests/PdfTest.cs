@@ -11,8 +11,11 @@ using Microsoft.Playwright;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Actions;
 using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Core;
+using UglyToad.PdfPig.Filters;
 using UglyToad.PdfPig.Outline;
 using UglyToad.PdfPig.Outline.Destinations;
+using UglyToad.PdfPig.Tokens;
 
 namespace Docfx.Tests;
 
@@ -230,6 +233,62 @@ public class PdfTest : TestBase
             Assert.NotEmpty(links);
             Assert.All(links, link => AssertPageDestination(pdf, link.Destination, pageNumber + 2));
         }
+    }
+
+    [Fact]
+    public async Task FontsAreSharedAcrossPages()
+    {
+        using var pdf = await BuildPdf(true, true, customTemplates: true);
+
+        AssertPages(pdf);
+        var fonts = new HashSet<(string Name, IndirectReference File)>();
+        for (var number = 1; number <= pdf.NumberOfPages; number++)
+        {
+            var resources = Get<DictionaryToken>(pdf.GetPage(number).Dictionary, "Resources");
+            foreach (var font in Get<DictionaryToken>(resources, "Font").Data.Values.Select(Resolve<DictionaryToken>))
+            {
+                if (!font.ContainsKey(NameToken.DescendantFonts))
+                    continue;
+
+                var descendant = Resolve<DictionaryToken>(Get<ArrayToken>(font, "DescendantFonts")[0]);
+                if (Get<DictionaryToken>(descendant, "FontDescriptor").TryGet(NameToken.FontFile2, out IndirectReferenceToken file))
+                    fonts.Add((Get<NameToken>(font, "BaseFont").Data.Split('+')[^1], file.Data));
+            }
+        }
+
+        // The font used for Arial depends on the operating system, and may not be a TrueType font.
+        Assert.SkipWhen(fonts.Count is 0, "No TrueType fonts are embedded.");
+        Assert.Equal(fonts.Select(f => f.Name).Distinct().Count(), fonts.Count);
+
+        T Get<T>(DictionaryToken dictionary, string name) where T : class, IToken
+            => Resolve<T>(dictionary.Data[name]);
+
+        T Resolve<T>(IToken token) where T : class, IToken
+            => Assert.IsType<T>(token is IndirectReferenceToken reference ? pdf.Structure.GetObject(reference.Data).Data : token);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void ImagesAreCompressedWithoutLoss(int colors)
+    {
+        const int Width = 64, Height = 48;
+        var pixels = new byte[Width * Height * colors];
+        for (var i = 0; i < pixels.Length; i++)
+            pixels[i] = (byte)(i / colors % Width * 3 + i / colors / Width * 5 + i % 7);
+
+        var image = PdfCompactWriter.Compress(new StreamToken(new DictionaryToken(new Dictionary<NameToken, IToken>
+        {
+            [NameToken.Subtype] = NameToken.Image,
+            [NameToken.Width] = new NumericToken(Width),
+            [NameToken.Height] = new NumericToken(Height),
+            [NameToken.BitsPerComponent] = new NumericToken(8),
+        }), pixels));
+
+        Assert.True(image.StreamDictionary.ContainsKey(NameToken.DecodeParms));
+        Assert.True(image.Data.Length < pixels.Length);
+        var decoded = new FlateFilter().Decode(image.Data, image.StreamDictionary, DefaultFilterProvider.Instance, 0);
+        Assert.Equal(pixels, decoded.ToArray());
     }
 
     [Fact]

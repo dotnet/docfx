@@ -625,7 +625,7 @@ static class PdfBuilder
         var producer = $"docfx ({typeof(PdfBuilder).Assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version})";
 
         using var output = File.Create(pdfOutputPath);
-        using var builder = new PdfDocumentBuilder(output);
+        using var builder = new PdfDocumentBuilder(output, tokenWriter: new PdfCompactWriter());
 
         builder.DocumentInformation = new() { Producer = producer };
         builder.Bookmarks = CreateBookmarks(outline.items);
